@@ -1,204 +1,159 @@
+<div align="center">
+
 # VEDA AI
 
-VEDA is a local desktop web interface served by a FastAPI backend. Workspace
-metadata, conversations, and messages are stored in `data/veda.sqlite3`. The
-backend binds to `127.0.0.1` and sends inference requests only to a local
-`llama-server` process.
+### A private, local-first desktop assistant for chat, workspace files, and everyday workflows
 
-## Run the app
+VEDA runs a FastAPI backend and a local GGUF model on your Windows computer. Workspace files stay in folders you choose, and interface assets are bundled for offline startup.
 
-Use Python 3.11 or newer. From the project folder, run:
+[Features](#features) · [Screenshots](#screenshots) · [Install](#installation) · [Documentation](#documentation) · [Tests](#tests)
 
-```powershell
-.\start.bat
-```
+</div>
 
-On first run, `start.bat` creates `.venv`, installs the Python packages in
-`requirements.txt`, downloads the llama.cpp runtime and default chat model if
-they are missing, starts the server in the background, and opens the VEDA GUI
-in your browser. The default model download is about 1.3 GB. Later runs reuse
-the installed packages and local assets. `requirements.txt` contains Python
-packages; `setup_assets.ps1` installs the separate runtime and model assets.
+---
 
-The GitHub source repository excludes `.venv/`, local `data/`, downloaded
-`models/`, and llama.cpp binaries under `llama-server/`. First-run setup fetches
-those assets separately; they are not Python requirements and should not be
-committed with the source.
+## At a glance
 
-Use `stop.bat` to stop VEDA's background server and its managed model runtime.
+| Component | Details |
+|---|---|
+| **Platform** | Windows 10/11 |
+| **Backend** | Python · FastAPI · SQLite |
+| **Local inference** | llama.cpp llama-server · GGUF models |
+| **Speech** | Whisper multilingual tiny · Piper |
+| **Languages** | English · Hindi · Marathi |
+| **Privacy** | Local-first; chat inference uses the configured local model unless you configure a cloud provider |
 
-Open `http://127.0.0.1:8000`. FastAPI's interactive API reference is at
-`http://127.0.0.1:8000/docs`.
+## Screenshots
 
-The GUI's compiled Tailwind stylesheet, Inter and JetBrains Mono fonts, and VEDA
-app icons are stored under `frontend/`; chat controls use inline SVG. VEDA needs
-no internet access to load these interface assets. See
-`frontend/vendor/THIRD_PARTY_NOTICES.md` for asset licenses and stylesheet
-rebuild instructions.
+<div align="center">
+  <img src="docs/screenshots/00-home-screen.png" alt="VEDA AI home screen with workspace sidebar and chat composer" width="820">
+  <br>
+  <em>VEDA home screen — workspace navigation, chat composer, and local model status.</em>
+</div>
 
-## Project documentation
+<details>
+<summary>View more screenshots</summary>
 
-- [VEDA AI final project report](docs/VEDA-AI-Final-Project-Report.md) is an implementation-based BCA report draft; fill in personal and college details and add real screenshots and test evidence before submission.
-- [Automated test report](docs/test-reports/VEDA-Test-Report-2026-12-13.md) includes the actual 38-test result and unrun manual acceptance checks; [screenshot evidence](docs/screenshots/README.md) indexes the supplied UI captures and identifies diagnostic-only images.
-- [RCUB BCA SEP dissertation requirements](docs/RCUB-BCA-SEP-Project-Documentation-Requirements.md) is a generic project documentation reference. It separates official syllabus requirements from recommendations and questions for the college.
-- [Documentation index](docs/README.md) explains the included project documents.
-- [Model setup](models/README.md) lists the local model, its download source, and the optional projector.
-- [llama.cpp runtime setup](llama-server/README.md) explains runtime downloads and offline installation.
+| Workspace files | Chart output |
+|---|---|
+| <img src="docs/screenshots/02-workspace-files-sidebar.png" alt="Workspace files and chats in the sidebar" width="420"> | <img src="docs/screenshots/01-chart-output.png" alt="Bar chart generated from supplied values" width="420"> |
 
-## Code layout
+| Chat composer | Model and Vision controls |
+|---|---|
+| <img src="docs/screenshots/04-message-composer.png" alt="Chat composer and model status controls" width="420"> | <img src="docs/screenshots/05-model-switcher-vision.png" alt="Model picker with Vision toggle" width="420"> |
 
-- `tool/rag.py` contains local file discovery, text/Office/PDF extraction, chunking,
-  SQLite FTS5 indexing, search, and RAG status logic.
-- `tool/workflow.py` runs bounded multi-step tasks in order; `tool/windows.py`
-  opens only allowlisted Windows apps; `tool/response_formatter.py` cleans
-  Markdown/plain-text replies and workflow summaries.
-- `tool/intent_router.py` maps natural-language action requests to relevant
-  tools while leaving general questions to the local model.
-- `tool/math_tools.py` provides safe arithmetic and descriptive statistics.
-- `tool/visualization.py` validates chart values against supplied data before
-  returning a chat chart. File creation requires a selected workspace and saves
-  inside that folder; VEDA does not use project `data/` for user-created files.
-- `tool/project_summary.py` collects bounded evidence from selected-workspace
-  text files and PDFs for explicit summary requests; it does not depend on RAG.
-- `app/app.py` contains the FastAPI routes and passes database/workspace access
-  into the tools; its tool functions are the chat/API adapters.
-- `docs/` contains the RCUB dissertation reference and documentation index.
-- `data/` stores local runtime state; `models/` stores local model weights.
-  Both are excluded from Git to keep private data and large model files out of
-  the public source repository.
+| AI provider settings | Speech and theme settings |
+|---|---|
+| <img src="docs/screenshots/06-settings-ai-provider.png" alt="AI provider settings" width="420"> | <img src="docs/screenshots/07-settings-general-speech.png" alt="Theme and speech settings" width="420"> |
 
-Run the local workspace checks with:
+| Model readiness | Notepad output |
+|---|---|
+| <img src="docs/screenshots/08-settings-model-readiness.png" alt="Local model and speech component readiness" width="420"> | <img src="docs/screenshots/10-notepad-summary-output.png" alt="Example summary open in Notepad" width="420"> |
 
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s test -v
-```
+> **Evidence note:** The PDF conversation capture shows VEDA refusing to read R-1.pdf; it is diagnostic evidence, not a successful PDF-summary demonstration. The Notepad capture alone does not prove how that file was created. See the [screenshot evidence index](docs/screenshots/README.md).
 
-The first launch creates a default **VEDA** workspace pointing at this project
-folder. It appears in the workspace tree and chat workspace picker. Choose
-**New workspace → Browse** to select a different folder.
+</details>
 
-Create a workspace and use **Browse** to choose a local folder. VEDA quickly
-scans its file list on startup. Workspace retrieval runs automatically for
-project- and file-specific questions and builds the index on the first such
-request; general questions use the model directly. Use **Settings → Storage → Index workspace
-files** to rebuild the full RAG index. The document button beside a workspace
-opens the native file picker; selected files are copied into the workspace
-and indexed immediately. Selecting an identical file already in that folder
-indexes it in place. Empty folders work too: ask VEDA in chat to create, read,
-edit, or manage files in the selected workspace. File creation and edits stay
-inside that folder. VEDA can also report the local time and basic system details,
-search or list a user-named local folder, and open explicitly named paths in
-File Explorer, Notepad, VS Code, Excel, Word, PowerPoint, Access, Chrome, or
-Edge when installed. Workspace files can be moved or copied without replacing
-an existing destination. Search can filter images, videos, audio, documents,
-and code files. Windows commands can adjust master volume by a
-percentage delta or use Quick Settings to change Wi-Fi, Bluetooth, Energy Saver,
-and Mobile Hotspot. When Windows does not expose a readable Quick Settings
-control, VEDA opens that setting and reports that the user must confirm it.
+## Features
 
-Each chat message can be copied or deleted. User messages can be edited and
-resent to regenerate the remaining conversation; deleting a user message also
-removes its paired response. Use **More options → Export chat** to
-download the current chat with headings and preserved Markdown/code formatting.
+- **Local AI chat:** Run a GGUF model with the bundled llama.cpp server. VEDA remembers the selected model and can load it when the app starts.
+- **Workspace-aware help:** Select a folder and VEDA scans its files. Relevant excerpts are retrieved for workspace questions; general questions go directly to the model.
+- **Workspace file operations:** Ask VEDA to create, read, write, append, edit, copy, move, search, or delete files in the selected workspace.
+- **Document support:** Extract text from supported PDF, DOCX, XLSX, Markdown, text, and code files. JPG/PNG files can be searched by metadata; image understanding needs a compatible model and projector.
+- **Charts and analysis:** Request charts, arithmetic, and descriptive statistics from values you provide or workspace data.
+- **Desktop workflows:** Open approved apps and folders, including Notepad, VS Code, Office apps, Chrome, and Edge when installed. Quick Settings actions report when Windows requires manual confirmation.
+- **Voice:** Transcribe microphone input and read responses aloud with local Whisper and Piper assets in English, Hindi, and Marathi.
+- **Offline-ready interface:** Frontend styles, fonts, and icons are bundled locally. After setup assets are downloaded, the GUI can load without a network connection.
+- **Chat controls:** Copy, edit and resend, delete, and export conversations as Markdown. Resize the window with standard Windows controls; the layout adapts to narrow widths.
 
-## Local language model
+## Installation
 
-Place a `.gguf` model file under `models/`. Model weights are local assets and
-are excluded from GitHub; see [models/README.md](models/README.md) for the model
-and optional projector used on this workstation. The model picker is populated
-from that folder. Or use **Settings → Models → Browse** to select one from
-anywhere on this PC; VEDA copies it into `models/` before it can be loaded.
-Start a model from the Model settings panel; VEDA remembers the loaded model
-and automatically starts it on the next project launch. If there is no saved
-model and only one GGUF is installed, VEDA starts that model. VEDA launches the
-existing `llama-server/llama-server.exe` on `127.0.0.1:8081`, using Vulkan GPU
-offload by default. Think Off is the faster default; Think On requests low
-reasoning effort from llama.cpp. The composer offers only Dark and Light
-themes. Set `VEDA_GPU_LAYERS=0` before launch to use CPU only.
+### Requirements
 
-Vision mode is off by default so the projector does not use memory when image
-understanding is not needed. Turn it on from the chat composer’s **model menu**
-to load a matching projector; for the included Qwen model, VEDA recognizes
-`models/mmproj-qwen3.5-2b-F16.gguf`. Changing the switch restarts a VEDA-managed
-model to load or release the projector. The preference is saved for the next
-launch. If a separately managed llama-server is already running, VEDA saves
-the preference but does not restart or alter that external process.
+- Windows 10 or 11
+- Python 3.11 or newer
+- Internet access for first-time package and model/voice downloads
+- Disk space for the local GGUF model and speech assets; the default chat model download is about 1.3 GB
 
-Resize and move the VEDA window with the standard Windows title bar and window
-edges. The interface automatically adjusts component sizes to narrow windows;
-there is no separate compact-layout toggle.
+### Start VEDA
 
-Useful configuration variables:
+From the project directory, run:
 
-- `VEDA_MODELS_DIR`: model folder; defaults to `models/` in this project.
-- `VEDA_LLAMA_SERVER`: path to the llama.cpp server executable.
-- `VEDA_LLAMA_URL`: local server URL; defaults to `http://127.0.0.1:8081`.
-- `VEDA_DATA_DIR`: database folder; defaults to `data/` in this project.
-- `VEDA_GPU_LAYERS`: llama.cpp GPU layer count; defaults to `99`.
-- `VEDA_MMPROJ`: optional explicit path to a compatible vision projector.
+<pre><code>.\start.bat</code></pre>
 
-## Speech services
+The launcher creates `.venv` if needed, installs Python packages from `requirements.txt`, downloads missing runtime and model assets through `setup_assets.ps1`, starts the backend in the background, and opens the GUI in a separate window. It does not open a terminal window.
 
-The speech packages are included in `requirements.txt`. First-run setup
-downloads the multilingual Whisper `tiny` model for English, Hindi, and Marathi
-microphone input, plus Piper voices in those languages for offline read-aloud.
-Use the speaker icon under a response; select **Auto detect**, English, Hindi,
-or Marathi under **Settings → General**. This choice controls both response
-read-aloud and microphone transcription. Auto mode detects Devanagari response
-text and selects Hindi or Marathi; English text uses the English voice.
-Enable **Auto-read VEDA responses** in General settings to speak each newly
-displayed reply once. Resize the main window to change the available layout.
+Open the interface at <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a>. The FastAPI reference is at <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a>. Stop VEDA with:
 
-For Whisper, set `VEDA_WHISPER_MODEL` to a local faster-whisper model folder;
-the default multilingual model directory is `models/whisper-tiny/`. To use a
-different English Piper voice, set `VEDA_PIPER_MODEL`. Set `VEDA_PIPER_EXE` if
-the `piper` command is not on `PATH` or in the VEDA virtual environment.
+<pre><code>.\stop.bat</code></pre>
 
-Speech endpoints report a clear unavailable status when a package or model is
-missing. Setup downloads the Piper voice files and Whisper multilingual tiny
-weights when they are absent; first-time speech setup therefore requires an
-internet connection and several hundred megabytes of disk space. The assets
-remain local after download.
+On first launch, VEDA creates a default workspace pointing at the project folder. Choose **New workspace → Browse** to select another folder. The workspace scanner lists files separately from retrieval indexing; indexing occurs when needed. Use **Settings → Storage → Index workspace files** to rebuild the index.
 
-## API overview
+### Local model
 
-- `GET /api/health` and `GET /api/bootstrap`
-- `GET/POST/DELETE /api/workspaces`
-- `POST /api/dialog/select-folder` for the native local folder picker
-- `POST/DELETE /api/workspaces/{id}/files` and `POST /api/workspaces/{id}/import-files`
-- `GET /api/workspaces/{id}/browse` and `POST /api/workspaces/{id}/file-operation`
-- `POST /api/desktop/action` for approved desktop apps and folders
-- `GET/POST/DELETE /api/conversations`, plus `PATCH /api/conversations/{id}`
-- `POST /api/chat` and OpenAI-compatible `POST /v1/chat/completions`
-- `GET /api/models`, `POST /api/runtime/start`, and `POST /api/runtime/stop`
-- `POST /api/models/import` for local GGUF staging
-- `POST /api/rag/index/{workspace_id}`, `GET /api/rag/status/{workspace_id}`, and `POST /api/rag/search`
-- `POST /api/audio/transcribe` and `POST /api/audio/speak`
+Place a `.gguf` model file under `models/`, or import one from **Settings → Models → Browse**. Start or select it in the Model settings panel; VEDA remembers the loaded model for later launches. Vision is off by default; enable it from the composer model menu when a compatible projector is available.
 
-Workspace selection scans file metadata separately from RAG indexing to keep
-startup responsive. Text/source files, selectable-text PDFs, DOCX text, and
-XLSX cell values are indexed in the local SQLite FTS5 database. Scanned PDFs
-require OCR, which is not included. PDF extraction uses `pypdf`; DOCX/XLSX are
-read locally from their Office Open XML containers. JPG/PNG files are included
-in workspace scans and image search, but indexed text is their file metadata.
-Image understanding requires a vision-capable GGUF model and matching `mmproj`
-file beside the model (or `VEDA_MMPROJ`). The index skips hidden folders,
-virtual environments, dependency folders, model files, files over 25 MB, and
-workspace content beyond 100 MB or 3,000 files. The chat UI automatically adds
-retrieved excerpts for workspace-related questions and uses model knowledge
-for general questions; API clients can override the RAG mode per request. With a workspace selected, local chat can
-also list, read, create, write, append, edit, and delete files, or open an
-approved desktop app.
+The source repository excludes model weights, local databases, the virtual environment, and llama.cpp binaries. `start.bat` and `setup_assets.ps1` fetch missing assets. See [model setup](models/README.md) and [llama.cpp runtime setup](llama-server/README.md) for sources and licensing notes.
 
-The chat composer can include one text/code attachment (up to 1 MB), PDF,
-DOCX/XLSX, or JPG/PNG attachment (up to 25 MB total). Documents are extracted
-locally; images are sent to the local model only when the matching vision
-projector is available. Math uses a restricted expression evaluator rather
-than Python `eval`. Statistics and charts use numeric values provided in the
-request or read from workspace files.
+Useful environment variables:
 
-The GUI stylesheet, fonts, and icons are stored locally under `frontend/` and
-load offline. The title bar and taskbar use VEDA's local V icon. Resize and move
-the VEDA window using the standard Windows title bar and window edges.
-`start.bat` starts the FastAPI backend in the background and opens the GUI in a
-separate window without opening a terminal.
+| Variable | Purpose |
+|---|---|
+| `VEDA_MODELS_DIR` | Model directory; defaults to `models/` |
+| `VEDA_LLAMA_SERVER` | Path to the llama.cpp server executable |
+| `VEDA_LLAMA_URL` | Local inference URL; defaults to `http://127.0.0.1:8081` |
+| `VEDA_DATA_DIR` | Application database directory; defaults to `data/` |
+| `VEDA_GPU_LAYERS` | GPU layers; defaults to `99`; set to `0` for CPU-only |
+| `VEDA_MMPROJ` | Optional compatible vision-projector path |
+| `VEDA_WHISPER_MODEL` | Local faster-whisper model directory |
+| `VEDA_PIPER_MODEL` / `VEDA_PIPER_EXE` | Optional Piper voice and executable overrides |
+
+## Tests
+
+Run the automated suite from the project folder:
+
+<pre><code>.\.venv\Scripts\python.exe -m unittest discover -s test -v</code></pre>
+
+The recorded run completed **38 automated tests: 38 passed, 0 failed**. This does not replace manual GUI acceptance testing. Real-PDF summarisation, clean installation on another computer, speech acceptance, and end-to-end workspace workflows still need manual verification. See the [test report](docs/test-reports/VEDA-Test-Report-2026-12-13.md) for scope and limitations.
+
+## Documentation
+
+- [Final project report draft](docs/VEDA-AI-Final-Project-Report.md) — implementation, design, screenshots, and submission checklist.
+- [Test report and transcript](docs/test-reports/VEDA-Test-Report-2026-12-13.md) — test coverage, recorded checks, and unverified cases.
+- [Screenshot evidence index](docs/screenshots/README.md) — captions and qualifications for all supplied screenshots.
+- [RCUB BCA SEP documentation reference](docs/RCUB-BCA-SEP-Project-Documentation-Requirements.md).
+- [Documentation index](docs/README.md).
+- [Model assets](models/README.md) and [llama.cpp runtime](llama-server/README.md).
+
+## Project structure
+
+<pre><code>app/                 FastAPI application and API routes
+tool/                RAG, file operations, workflows, math, charts, desktop actions
+frontend/            Offline-ready interface, styles, fonts, and icons
+test/                Automated unittest suite
+models/              Local model assets (excluded from Git)
+llama-server/        Local inference runtime (binary excluded from Git)
+data/                Local application state (excluded from Git)
+docs/                Project report, test reports, and screenshot evidence</code></pre>
+
+### API overview
+
+- **Health/bootstrap:** `GET /api/health`, `GET /api/bootstrap`
+- **Chat:** `POST /api/chat`, OpenAI-compatible `POST /v1/chat/completions`
+- **Workspaces:** `GET/POST/DELETE /api/workspaces`
+- **Files:** `/api/workspaces/{id}/browse`, `/api/workspaces/{id}/file-operation`
+- **Models:** `GET /api/models`, `POST /api/runtime/start`, `POST /api/runtime/stop`
+- **Retrieval:** `/api/rag/index/{workspace_id}`, `/api/rag/search`
+- **Speech:** `POST /api/audio/transcribe`, `POST /api/audio/speak`
+
+## Privacy and limitations
+
+VEDA binds its backend to 127.0.0.1 and sends local-provider inference to the local llama.cpp server. Workspace files remain in the chosen folders; VEDA's data/ directory stores application state, not user-requested output files. If you configure a cloud provider, requests sent through that provider are subject to its service and privacy terms.
+
+Scanned PDFs need OCR, which is not included. Image understanding needs a compatible vision model and projector. Model speed and capacity depend on the computer's hardware. Windows settings may require user confirmation. Read [third-party notices](frontend/vendor/THIRD_PARTY_NOTICES.md) for frontend asset licenses.
+
+---
+
+<div align="center">
+  <sub>VEDA AI — private local assistance for files, questions, and workflows.</sub>
+</div>

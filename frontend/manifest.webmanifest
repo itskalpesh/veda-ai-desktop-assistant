@@ -1,0 +1,17 @@
+{
+  "name": "VEDA AI - Desktop Assistant",
+  "short_name": "VEDA AI",
+  "description": "Private local desktop assistant",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#111113",
+  "theme_color": "#111113",
+  "icons": [
+    {
+      "src": "./veda-icon.png?v=20261213-r35",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

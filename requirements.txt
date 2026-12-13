@@ -1,0 +1,11 @@
+fastapi>=0.115
+uvicorn[standard]>=0.34
+python-multipart>=0.0.20
+pypdf>=5.0
+faster-whisper>=1.1
+# PyAV 19 removed a keyword used by the current PyPI faster-whisper release.
+av<19
+piper-tts>=1.2
+
+# llama.cpp, GGUF, Whisper, and Piper voice files are runtime assets rather
+# than pip packages. start.bat installs missing assets through setup_assets.ps1.

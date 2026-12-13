@@ -1,0 +1,99 @@
+* { box-sizing: border-box; }
+body > main { min-height: 0; }
+    body {
+      background-color: #111113;
+      color: #F4F4F6;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+      margin: 0;
+      padding: 0;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2C2C32; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3F3F46; }
+
+    body.theme-light { filter: invert(0.93) hue-rotate(180deg); }
+    body.theme-light img, body.theme-light svg { filter: invert(0.07) hue-rotate(180deg); }
+
+    /* Keep the normal interface usable when the user physically narrows the window. */
+    @media (max-width: 420px) {
+      body > main > header { height: 48px; min-height: 48px; padding-inline: 6px; }
+      body > main > header button { padding: 6px !important; }
+      body > main > header .text-\[15px\] { font-size: 13px !important; }
+      #chatScrollArea { min-height: 0; padding: 8px !important; overscroll-behavior: contain; }
+      #sessionBannerPill { padding: 4px 10px; font-size: 10.5px; }
+      #welcomeView { padding-bottom: 6px !important; }
+      #welcomeView > div:first-child { width: 48px; height: 48px; margin-bottom: 14px; }
+      #welcomeView h1 { max-width: 280px; font-size: 20px !important; line-height: 1.25 !important; }
+      #welcomeSubtitle { max-width: 280px; margin-top: 8px; font-size: 12px !important; }
+      #welcomeView > div:last-child { max-width: 300px; margin-top: 16px; gap: 6px; }
+      #welcomeView > div:last-child > button { padding: 6px 9px; font-size: 11px; }
+
+      #bottomComposer { padding: 5px 6px 8px !important; }
+      #bottomComposer > .max-w-3xl { min-width: 0; }
+      #bottomComposer #composerInput { min-width: 0; font-size: 13px; }
+      #promptExamplesToggle { font-size: 10px; }
+      #composerStatusRow { gap: 4px; }
+      #composerControlPills { width: 100%; min-width: 0; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+      #composerModelButton { flex: 1 1 42%; min-width: 0; max-width: 48%; gap: 5px; padding: 4px 8px !important; font-size: 10.5px !important; }
+      #composerModelLabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #thinkToggleBtn, #providerStatusPill { flex: 0 0 auto; gap: 4px; padding: 4px 7px !important; font-size: 10.5px !important; }
+      #thinkToggleLabel { white-space: nowrap; }
+
+      #settingsModal { padding: 6px !important; }
+      #settingsFloatingWindow { width: 100%; height: 94vh !important; height: 94dvh !important; max-height: 94vh !important; max-height: 94dvh !important; border-radius: 18px; }
+      #settingsWindowHeader { height: 40px; min-height: 40px; padding-inline: 10px; }
+      #settingsWindowHeader > div:first-child { gap: 7px; }
+      #settingsWindowHeader .w-6 { width: 20px; height: 20px; }
+      #settingsWindowHeader span.text-\[13\.5px\] { font-size: 12px !important; }
+      #settingsWindowHeader button { padding: 4px; }
+      #settingsFloatingWindow nav { gap: 3px; padding: 5px; scrollbar-width: none; }
+      #settingsFloatingWindow nav::-webkit-scrollbar { display: none; }
+      #settingsFloatingWindow .settings-nav-btn { gap: 5px; padding: 6px 8px; font-size: 11px !important; }
+      #settingsFloatingWindow .settings-nav-btn svg { width: 13px; height: 13px; }
+      #settingsContentScroll { width: 100%; min-width: 0; padding: 10px !important; overflow-x: hidden; }
+      #settingsContentScroll > div { min-width: 0; max-width: 100%; }
+      #settingsContentScroll h3 { font-size: 16px !important; line-height: 1.25; }
+      #settingsContentScroll p { font-size: 11px !important; line-height: 1.45; }
+      #settingsContentScroll .text-\[14\.5px\] { font-size: 12px !important; }
+      #settingsContentScroll .text-\[13\.5px\], #settingsContentScroll .text-\[13px\] { font-size: 11.5px !important; }
+      #settingsContentScroll .text-\[12\.5px\], #settingsContentScroll .text-\[12px\] { font-size: 10.5px !important; }
+      #settingsContentScroll .p-4 { padding: 10px !important; }
+      #settingsContentScroll input:not([type="range"]), #settingsContentScroll textarea, #settingsContentScroll select { min-width: 0; max-width: 100%; font-size: 11.5px !important; }
+      #cardLocalGGUF, #cardCloudAPI { min-width: 0; padding: 10px; gap: 7px; }
+      #cardLocalGGUF > div:first-child, #cardCloudAPI > div:first-child { min-width: 0; gap: 7px; }
+      #localFieldsBox .flex.gap-2 { min-width: 0; flex-wrap: wrap; }
+      #localFieldsBox input { flex: 1 1 180px; }
+      #localFieldsBox button { margin-left: auto; padding: 7px 10px; font-size: 11px; }
+      #settingsFloatingWindow > div:last-child > div:last-child { padding: 8px 10px; gap: 6px; }
+      #settingsFloatingWindow > div:last-child > div:last-child button { padding: 7px 11px; font-size: 11px !important; }
+    }
+
+    @media (max-width: 420px) and (max-height: 560px) {
+      #welcomeView { justify-content: flex-start; padding-top: 8px; }
+      #welcomeView > div:first-child { width: 38px; height: 38px; margin-bottom: 8px; }
+      #welcomeView > div:first-child svg { width: 22px; height: 22px; }
+      #welcomeView h1 { font-size: 16px !important; line-height: 1.2 !important; }
+      #welcomeSubtitle { margin-top: 5px; font-size: 10px !important; }
+      #welcomeView > div:last-child { margin-top: 10px; }
+      #bottomComposer { padding-top: 2px !important; padding-bottom: 4px !important; }
+      #bottomComposer > .max-w-3xl > .rounded-3xl { padding: 7px !important; border-radius: 20px; }
+      #bottomComposer #composerInput { font-size: 12px; max-height: 72px; }
+      #bottomComposer #promptExamplesToggle { font-size: 9.5px; }
+      #composerStatusRow { margin-top: 5px; padding-top: 5px; }
+      #composerModelButton, #thinkToggleBtn, #providerStatusPill { font-size: 9.5px !important; }
+    }
+
+    .code-block-pre {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      tab-size: 4;
+    }
+    .tok-kw { color: #C084FC; font-weight: 500; }
+    .tok-str { color: #34D399; }
+    .tok-num { color: #FBBF24; }
+    .tok-com { color: #6B7280; font-style: italic; }
+    .tok-fn { color: #60A5FA; }
+.settings-window-centered { transform: translate(0px, 0px); }
+    #settingsContentScroll { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+

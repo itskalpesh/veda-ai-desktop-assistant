@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VEDA AI - Desktop Assistant</title>
+  <link rel="icon" type="image/x-icon" href="./veda-icon.ico?v=20261213-r35" />
+  <link rel="icon" type="image/png" sizes="256x256" href="./veda-icon.png?v=20261213-r35" />
+  <link rel="icon" type="image/svg+xml" href="./veda-icon.svg?v=20261213-r35" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261213-r35" />
+  <link rel="stylesheet" href="./tailwind.css" />
+  <link rel="stylesheet" href="./vendor/local-fonts.css" />
+  <script src="./app.js?v=20261213-r38" defer></script>
+  <link rel="stylesheet" href="./style.css?v=20261213-r39" />
+</head>
+<body class="h-screen w-screen overflow-hidden flex bg-[#111113] text-[#F4F4F6] antialiased selection:bg-[#8B5CF6]/30 selection:text-white">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="mobileBackdrop" data-action-event="click" data-action="toggleSidebar" data-args="%5Bfalse%5D" class="fixed inset-0 bg-black/60 backdrop-blur-xs z-30 hidden lg:hidden"></div>
+
+  <!-- =====================================================================
+       LEFT SIDEBAR (Workspaces Tree + Categorized Recent Chats)
+       ===================================================================== -->
+  <aside id="sidebar" class="fixed -translate-x-full lg:translate-x-0 lg:static inset-y-0 left-0 z-40 w-[285px] bg-[#161619] border-r border-[#242429] flex flex-col justify-between transition-transform duration-200 ease-out shrink-0">
+    
+    <!-- Top Search & New Chat Controls -->
+    <div class="p-3.5 pb-2 space-y-3">
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1">
+          <svg class="w-4 h-4 text-[#7C7C85] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="M20 20l-3.5-3.5" stroke-linecap="round"></path>
+          </svg>
+          <input
+            id="sidebarSearch"
+            type="text"
+            data-action-event="input" data-action="filterConversations" data-pass="value"
+            placeholder="Search workspaces & chats"
+            class="w-full bg-[#1C1C20] border border-[#2A2A2E] focus:border-[#4B4B54] rounded-full pl-9 pr-3.5 py-2 text-[13px] text-[#F4F4F6] placeholder-[#7C7C85] outline-none transition"
+          />
+        </div>
+        <button data-action-event="click" data-action="toggleSidebar" data-args="%5Bfalse%5D" title="Close sidebar" class="lg:hidden p-2 rounded-full hover:bg-[#222227] text-[#9A9AA2] cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Primary Action Pills: + New chat & Temporary -->
+      <div class="grid grid-cols-2 gap-2">
+        <button data-action-event="click" data-action="startNewChat" class="bg-white hover:bg-[#E4E4E7] text-[#111113] font-semibold text-[13px] py-2 px-3 rounded-full flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer">
+          <svg class="w-4 h-4 stroke-[2.4]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path d="M12 5v14M5 12h14" stroke-linecap="round"></path>
+          </svg>
+          <span>New chat</span>
+        </button>
+        <button id="sidebarTempBtn" data-action-event="click" data-action="toggleTemporaryMode" class="bg-[#1E1E22] hover:bg-[#26262C] border border-[#2E2E34] text-[#E4E4E7] font-medium text-[13px] py-2 px-3 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer">
+          <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24" stroke-linecap="round" stroke-linejoin="round"></path>
+            <line x1="2" y1="2" x2="22" y2="22" stroke-linecap="round"></line>
+          </svg>
+          <span>Temporary</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable Workspaces Tree & Recent History -->
+    <div class="flex-1 overflow-y-auto px-3 py-1 space-y-5">
+      
+      <!-- WORKSPACES TREE SECTION -->
+      <div>
+        <div class="px-2 mb-1.5 flex items-center justify-between">
+          <span class="text-[11px] font-semibold tracking-wider text-[#6E6E77] uppercase">Workspaces</span>
+          <button data-action-event="click" data-action="openCreateWorkspaceModal" title="Create new workspace"
+            class="p-1 rounded-lg hover:bg-[#222227] text-[#8E8E98] hover:text-white transition cursor-pointer flex items-center gap-1 text-[11px] font-medium">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path d="M12 5v14M5 12h14" stroke-linecap="round"></path>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Dynamic Workspaces Tree Container -->
+        <div id="workspacesTreeContainer" class="space-y-1.5"></div>
+      </div>
+
+      <!-- CATEGORIZED RECENT CHATS -->
+      <div id="historyContainer" class="space-y-4 pb-4"></div>
+    </div>
+
+    <!-- Bottom Sidebar Footer -->
+    <div class="border-t border-[#242429] p-3 space-y-1 bg-[#161619]">
+      <button data-action-event="click" data-action="openSettingsModal" data-args="%5B%22provider%22%5D" class="w-full px-3 py-2 rounded-xl hover:bg-[#1E1E22] flex items-center gap-3 text-[13.5px] font-medium text-[#E4E4E7] transition cursor-pointer">
+        <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"></path>
+        </svg>
+        <span>Settings</span>
+      </button>
+
+      <div class="pt-2 pb-0.5 flex items-center justify-center gap-1.5 text-[11.5px] text-[#6E6E77]">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <rect x="5" y="11" width="14" height="10" rx="2"></rect>
+          <path d="M8 11V7a4 4 0 018 0v4"></path>
+        </svg>
+        <span>Stored only on this device</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- =====================================================================
+       MAIN CONTENT AREA
+       ===================================================================== -->
+  <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#111113] relative">
+    
+    <!-- TOP HEADER BAR -->
+    <header class="h-14 px-4 flex items-center justify-between border-b border-[#1E1E22] shrink-0 select-none">
+      <div class="flex items-center gap-2.5">
+        <button data-action-event="click" data-action="toggleSidebar" title="Toggle sidebar" class="p-2 rounded-xl hover:bg-[#1E1E22] text-[#D4D4D8] hover:text-white transition cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M4 8h16M4 15h10" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex items-center justify-center">
+        <span class="text-[15px] font-bold tracking-tight text-white">VEDA AI</span>
+      </div>
+
+      <div class="flex items-center gap-1.5 relative">
+        <button id="headerTempBtn" data-action-event="click" data-action="toggleTemporaryMode" title="Toggle temporary chat" class="p-2 rounded-full hover:bg-[#1E1E22] text-[#D4D4D8] hover:text-white transition cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3" viewBox="0 0 24 24">
+            <path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"></path>
+          </svg>
+        </button>
+
+        <button data-action-event="click" data-action="startNewChat" title="New chat" class="p-2 rounded-full border border-[#323238] hover:bg-[#1E1E22] text-white transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" stroke-linecap="round"></path>
+            <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </button>
+
+        <button data-action-event="click" data-action="toggleOverflowMenu" data-pass="event" data-keep-menus-open="true" title="More options" class="p-2 rounded-full hover:bg-[#1E1E22] text-[#D4D4D8] hover:text-white transition cursor-pointer">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <circle cx="5" cy="12" r="1.7"></circle>
+            <circle cx="12" cy="12" r="1.7"></circle>
+            <circle cx="19" cy="12" r="1.7"></circle>
+          </svg>
+        </button>
+
+        <!-- Overflow Menu Dropdown -->
+        <div id="overflowMenu" class="hidden absolute right-0 top-12 z-50 w-56 bg-[#1C1C20] border border-[#2E2E34] rounded-2xl shadow-2xl p-1.5 text-[13.5px] font-medium">
+          <button data-action-event="click" data-action="openSettingsModal" data-args="%5B%22chat%22%5D" class="w-full px-3 py-2.5 rounded-xl hover:bg-[#28282E] flex items-center gap-3 text-[#F4F4F6] transition cursor-pointer">
+            <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" stroke-linecap="round"></path>
+            </svg>
+            <span>This chat's settings</span>
+          </button>
+          <button data-action-event="click" data-action="openSettingsModal" data-args="%5B%22readiness%22%5D" class="w-full px-3 py-2.5 rounded-xl hover:bg-[#28282E] flex items-center gap-3 text-[#F4F4F6] transition cursor-pointer">
+            <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path d="M12 14l4-4M3.34 19a10 10 0 1117.32 0" stroke-linecap="round"></path>
+            </svg>
+            <span>Model readiness</span>
+          </button>
+          <button data-action-event="click" data-action="openSettingsModal" data-args="%5B%22models%22%5D" class="w-full px-3 py-2.5 rounded-xl hover:bg-[#28282E] flex items-center gap-3 text-[#F4F4F6] transition cursor-pointer">
+            <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+              <rect x="9" y="9" width="6" height="6"></rect>
+              <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
+            </svg>
+            <span>Models</span>
+          </button>
+          <button data-action-event="click" data-action="openSettingsModal" data-args="%5B%22fastapi%22%5D" class="w-full px-3 py-2.5 rounded-xl hover:bg-[#28282E] flex items-center gap-3 text-[#F4F4F6] transition cursor-pointer">
+            <svg class="w-4 h-4 text-[#10B981]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+            <span>FastAPI Server (:8000)</span>
+          </button>
+          <div class="my-1 border-t border-[#2A2A2E]"></div>
+          <button data-action-event="click" data-action="openSettingsModal" data-args="%5B%22provider%22%5D" class="w-full px-3 py-2.5 rounded-xl hover:bg-[#28282E] flex items-center gap-3 text-[#F4F4F6] transition cursor-pointer">
+            <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"></path>
+            </svg>
+            <span>Settings</span>
+          </button>
+          <div class="my-1 border-t border-[#2A2A2E]"></div>
+          <button data-action-event="click" data-action="exportCurrentChatMarkdown" class="w-full px-3 py-2.5 rounded-xl hover:bg-[#28282E] flex items-center gap-3 text-[#F4F4F6] transition cursor-pointer">
+            <svg class="w-4 h-4 text-[#A78BFA]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v3a1 1 0 001 1h12a1 1 0 001-1v-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Export chat</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- =====================================================================
+         SCROLLABLE CHAT STAGE (Welcome Screen OR Active Conversation)
+         ===================================================================== -->
+    <div id="chatScrollArea" class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4">
+      <div class="max-w-3xl mx-auto min-h-full flex flex-col">
+        
+        <!-- Session Status Pill & Active Workspace Context Banner -->
+        <div class="flex flex-col items-center gap-2 pt-1 pb-4 shrink-0">
+          <span id="sessionBannerPill" class="px-4 py-1.5 rounded-full bg-[#1C1C20] border border-[#2A2A2E] text-[12.5px] font-medium text-[#D4D4D8] shadow-xs">
+            Started a new chat
+          </span>
+
+          <!-- Active Workspace Context Pill -->
+          <div id="workspaceContextBar" class="hidden flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-2xl bg-[#18181C] border border-[#2B2B32] text-[12px] text-[#D4D4D8]">
+            <span class="flex items-center gap-1.5 font-semibold text-white">
+              <svg class="w-3.5 h-3.5 text-[#A78BFA]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"></path>
+              </svg>
+              <span id="activeWsBadgeName">VEDA</span>
+              <span id="activeWsBadgePath" class="font-mono text-[11px] text-[#7C7C85]">(E:\VEDA)</span>
+            </span>
+            <span class="text-[#3F3F46]">•</span>
+            <div id="activeWsFilesPills" class="flex flex-wrap items-center gap-1.5"></div>
+          </div>
+        </div>
+
+        <!-- EMPTY / WELCOME VIEW -->
+        <div id="welcomeView" class="flex-1 flex flex-col items-center justify-center text-center pb-12">
+          <div class="w-16 h-16 rounded-2xl bg-[#1A1A1E] border border-[#2B2B31] flex items-center justify-center mb-7 shadow-lg">
+            <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <circle cx="12" cy="5.5" r="1.2" fill="currentColor" stroke="none"></circle>
+              <path d="M7 9l5 9 5-9" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </div>
+
+          <h1 class="text-2xl sm:text-[28px] font-bold tracking-tight text-white leading-snug max-w-md">
+            A little more intelligence.<br />A lot more privacy.
+          </h1>
+          <p id="welcomeSubtitle" class="mt-3 text-[14px] text-[#8E8E98] max-w-xs leading-relaxed">
+            Running entirely on this device. Ask anything.
+          </p>
+
+          <!-- Starter Action Pills -->
+          <div class="mt-8 flex flex-wrap items-center justify-center gap-2.5 max-w-md">
+            <button data-action-event="click" data-action="selectQuickPrompt" data-args="%5B%22goal%22%5D" class="px-4 py-2.5 rounded-full bg-[#19191D] hover:bg-[#222228] border border-[#2B2B31] text-[13.5px] font-medium text-[#E4E4E7] flex items-center gap-2 transition cursor-pointer">
+              <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" stroke-linecap="round" stroke-linejoin="round"></path>
+                <line x1="4" y1="22" x2="4" y2="15" stroke-linecap="round"></line>
+              </svg>
+              <span>Research a goal</span>
+            </button>
+
+            <button data-action-event="click" data-action="selectQuickPrompt" data-args="%5B%22photo%22%5D" class="px-4 py-2.5 rounded-full bg-[#19191D] hover:bg-[#222228] border border-[#2B2B31] text-[13.5px] font-medium text-[#E4E4E7] flex items-center gap-2 transition cursor-pointer">
+              <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"></path>
+                <circle cx="12" cy="13" r="4"></circle>
+              </svg>
+              <span>Ask about a photo</span>
+            </button>
+
+            <button data-action-event="click" data-action="selectQuickPrompt" data-args="%5B%22file%22%5D" class="px-4 py-2.5 rounded-full bg-[#19191D] hover:bg-[#222228] border border-[#2B2B31] text-[13.5px] font-medium text-[#E4E4E7] flex items-center gap-2 transition cursor-pointer">
+              <svg class="w-4 h-4 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+              <span>Ask about a file</span>
+            </button>
+
+            <button data-action-event="click" data-action="selectQuickPrompt" data-args="%5B%22chart%22%5D" class="px-4 py-2.5 rounded-full bg-[#19191D] hover:bg-[#222228] border border-[#2B2B31] text-[13.5px] font-medium text-[#E4E4E7] flex items-center gap-2 transition cursor-pointer">
+              <svg class="w-4 h-4 text-[#A78BFA]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path d="M18 20V10M12 20V4M6 20v-6" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+              <span>Visualize data chart</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Active Conversation Stream -->
+        <div id="messagesList" class="hidden space-y-6 pb-8"></div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         BOTTOM COMPOSER BAR
+         ===================================================================== -->
+    <div id="bottomComposer" class="px-4 sm:px-8 pb-4 pt-1 shrink-0 bg-gradient-to-t from-[#111113] via-[#111113] to-transparent">
+      <div class="max-w-3xl mx-auto">
+        <!-- Attachment Chip -->
+        <div id="attachmentChip" class="hidden mb-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#1E1E24] border border-[#32323A] text-[12px] text-[#E4E4E7]">
+          <span class="w-2 h-2 rounded-full bg-[#A78BFA]"></span>
+          <span id="attachmentName" class="font-mono">file.py</span>
+          <button data-action-event="click" data-action="clearAttachment" class="text-[#8E8E98] hover:text-white ml-1 cursor-pointer">&times;</button>
+        </div>
+
+        <div class="bg-[#1A1A1E] border border-[#2C2C33] focus-within:border-[#4B4B55] rounded-3xl p-2.5 shadow-xl relative">
+          <!-- Hidden File & Image Inputs -->
+          <input id="hiddenFileInput" type="file" accept=".txt,.md,.rst,.py,.js,.ts,.tsx,.jsx,.json,.csv,.html,.htm,.css,.sql,.yaml,.yml,.toml,.xml,.sh,.bat,.log,.pdf,.docx,.xlsx,.jpg,.jpeg,.png" multiple class="hidden" data-action-event="change" data-action="handleLocalFileUpload" data-args="%5B%22file%22%5D" data-pass="event" />
+          <input id="hiddenImageInput" type="file" accept="image/*" multiple class="hidden" data-action-event="change" data-action="handleLocalFileUpload" data-args="%5B%22image%22%5D" data-pass="event" />
+          <input id="ggufFileInput" type="file" accept=".gguf,application/octet-stream" class="hidden" data-action-event="change" data-action="handleGgufUpload" data-pass="event" />
+          <input id="workspaceRagFileInput" type="file" multiple accept=".txt,.md,.rst,.py,.js,.ts,.tsx,.jsx,.html,.css,.json,.csv,.sql,.yaml,.yml,.toml,.xml,.sh,.bat,.log,.pdf,.docx,.xlsx,.jpg,.jpeg,.png" class="hidden" data-action-event="change" data-action="handleWorkspaceFileImport" data-pass="event" />
+
+          <!-- Attachment & Workspace Popover (+ Menu) -->
+          <div id="attachPopover"  class="hidden absolute left-2 bottom-16 z-40 w-64 bg-[#1E1E23] border border-[#2E2E36] rounded-2xl shadow-2xl p-1.5 text-[13px] space-y-0.5">
+            <button data-action-event="click" data-action="triggerLocalUpload" data-args="%5B%22file%22%5D" class="w-full px-3 py-2 rounded-xl hover:bg-[#282830] text-left text-[#E4E4E7] flex items-center gap-2.5 transition cursor-pointer">
+              <svg class="w-4 h-4 text-[#10B981] shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Upload files</span>
+            </button>
+
+            <button data-action-event="click" data-action="triggerLocalUpload" data-args="%5B%22image%22%5D" class="w-full px-3 py-2 rounded-xl hover:bg-[#282830] text-left text-[#E4E4E7] flex items-center gap-2.5 transition cursor-pointer">
+              <svg class="w-4 h-4 text-[#A78BFA] shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+              </svg>
+              <span>Upload img</span>
+            </button>
+
+            <div class="my-1 border-t border-[#2A2A32]"></div>
+
+            <button data-action-event="click" data-action="toggleComposerWsSubmenu" data-pass="event" class="w-full px-3 py-2 rounded-xl hover:bg-[#282830] text-left text-[#E4E4E7] flex items-center justify-between transition cursor-pointer">
+              <span class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-[#60A5FA] shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                  <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+                </svg>
+                <span>Select workspace for chat</span>
+              </span>
+              <svg id="composerWsSubChevron" class="w-3.5 h-3.5 text-[#8E8E98] transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+
+            <!-- Dynamic Workspace Picker List inside + Popover -->
+            <div id="composerWorkspaceList" class="hidden pt-1 pl-2 space-y-0.5 max-h-40 overflow-y-auto"></div>
+          </div>
+
+          <!-- Top Row: Attach + Textarea + Mic + Send -->
+          <div id="messageEditNotice" class="hidden mb-2 px-2.5 py-1.5 rounded-xl bg-[#241B35] border border-[#8B5CF6]/30 text-[11.5px] text-[#D4C4FF] flex items-center justify-between gap-2">
+            <span>Editing a message · Send to regenerate VEDA’s response</span>
+            <button data-action-event="click" data-action="cancelMessageEdit" class="text-[#C4B5FD] hover:text-white cursor-pointer">Cancel</button>
+          </div>
+          <div class="flex items-end gap-2 px-1">
+            <button data-action-event="click" data-action="toggleAttachPopover" data-pass="event" data-keep-menus-open="true" title="Upload files, img, or select workspace" class="p-2 rounded-full hover:bg-[#26262C] text-[#9A9AA2] hover:text-white transition shrink-0 cursor-pointer">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path d="M12 5v14M5 12h14" stroke-linecap="round"/>
+              </svg>
+            </button>
+
+            <textarea
+              id="composerInput"
+              rows="1"
+              data-action-event="input" data-action="autoResizeTextarea" data-pass="element"
+              placeholder="Message VEDA..."
+              class="flex-1 bg-transparent text-[14.5px] text-white placeholder-[#7C7C85] resize-none outline-none py-2 max-h-36 leading-relaxed"
+            ></textarea>
+
+            <div id="voiceActivityIndicator" role="status" aria-live="polite" class="hidden items-center gap-1.5 rounded-full border border-[#34343C] bg-[#202026] px-2 py-1 text-[10.5px] text-[#D4D4D8] whitespace-nowrap">
+              <span id="voiceActivityDot" class="w-1.5 h-1.5 rounded-full bg-[#A78BFA]"></span>
+              <span id="voiceActivityLabel">Listening</span>
+            </div>
+
+            <button id="micBtn" data-action-event="click" data-action="toggleVoiceInput" title="Voice input (Whisper local)" class="p-2 rounded-full hover:bg-[#26262C] text-[#9A9AA2] hover:text-white transition shrink-0 cursor-pointer">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+                <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" stroke-linecap="round"/>
+              </svg>
+            </button>
+
+            <button id="composerSendBtn" data-action-event="click" data-action="sendMessage" title="Send message" class="w-9 h-9 rounded-full bg-white hover:bg-[#E4E4E7] text-[#111113] flex items-center justify-center shrink-0 transition shadow-sm cursor-pointer">
+              <svg class="w-4 h-4 stroke-[2.4]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="px-1 pt-1">
+            <button id="promptExamplesToggle" data-action-event="click" data-action="togglePromptExamples" aria-expanded="false" class="text-[11.5px] text-[#A78BFA] hover:text-white transition cursor-pointer">Prompt examples · get a more accurate result</button>
+            <div id="promptExamplesPanel" class="hidden mt-2 p-2 rounded-xl bg-[#141418] border border-[#2A2A32] flex flex-wrap gap-1.5">
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22In my selected workspace, create hello.py that prints Hello five times.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Create a file</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Review the selected project. Explain its main parts, identify likely bugs, and cite the files you inspected.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Review a project</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22In my selected workspace, create a summary.md about the purpose of this project.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Create a summary</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Find all .png and .jpg files in my selected workspace.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Find files</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Copy reports%2Fquarterly.xlsx to archive%2Fquarterly-copy.xlsx in my selected workspace.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Copy a file</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Open reports%2Fquarterly.xlsx in Excel.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Open in an app</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Open Notepad and write a short note about Python lists.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Desktop task</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Calculate (125 * 8) + 42 and show the steps briefly.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Calculate</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Analyze reports%2Fquarterly.xlsx. Summarize the numeric values with count%2C mean%2C median%2C and standard deviation%2C then chart the results if appropriate.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Analyze a spreadsheet</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Create a bar chart from this data (label, value): North, 12; South, 8; West, 15.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Chart data</button>
+              <p class="basis-full px-1 pt-1 text-[10.5px] leading-relaxed text-[#8E8E98]">For accurate results, select the workspace, give exact file names and destination paths, name the app, and include any text or numbers to use. VEDA reads supported workspace files when needed; image understanding requires a vision model with its projector.</p>
+            </div>
+          </div>
+
+          <!-- Bottom Composer Controls: Model Switcher, Think, and active provider status -->
+          <div id="composerStatusRow" class="mt-2 pt-2 border-t border-[#24242A] px-1 flex flex-wrap items-center justify-between gap-2">
+            <div id="composerControlPills" class="flex items-center gap-1.5 relative">
+              <button id="composerModelButton" data-action-event="click" data-action="toggleModelDropdown" data-pass="event" data-keep-menus-open="true" class="px-3 py-1 rounded-full bg-[#24242A] hover:bg-[#2D2D35] border border-[#34343D] text-white text-[12px] font-medium flex items-center gap-1.5 transition cursor-pointer">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#A78BFA]"></span>
+                <span id="composerModelLabel">No model</span>
+                <svg class="w-3.5 h-3.5 text-[#9A9AA2]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+
+              <!-- Model Switcher Dropdown Menu -->
+              <div id="modelDropdown" class="hidden absolute left-0 bottom-10 z-50 w-64 bg-[#1C1C21] border border-[#303038] rounded-2xl shadow-2xl p-1.5 text-[12.5px]">
+                <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#6E6E77]">Local GGUF Models</div>
+                <div id="modelDropdownList" class="space-y-0.5"></div>
+                <div class="my-1 border-t border-[#2A2A32]"></div>
+                <label class="flex items-start gap-2.5 px-2.5 py-2 rounded-xl hover:bg-[#25252C] cursor-pointer">
+                  <input id="visionToggle" type="checkbox" data-action-event="change" data-action="handleVisionToggle" data-pass="checked" class="mt-0.5 w-4 h-4 accent-[#A78BFA] cursor-pointer shrink-0" />
+                  <span class="min-w-0"><span class="block text-[12px] font-semibold text-white">Vision mode</span><span id="visionModeStatus" class="block text-[10.5px] text-[#9A9AA2] mt-0.5">Off · projector stays unloaded</span></span>
+                </label>
+                <div class="my-1 border-t border-[#2A2A32]"></div>
+                <button data-action-event="click" data-action="openSettingsModal" data-args="%5B%22models%22%5D" class="w-full px-2.5 py-2 rounded-xl hover:bg-[#282830] text-left text-[#A78BFA] font-medium cursor-pointer">
+                  Manage Model Library...
+                </button>
+              </div>
+
+              <!-- Think Toggle Pill -->
+              <button id="thinkToggleBtn" data-action-event="click" data-action="toggleThinkMode" aria-pressed="false" class="px-3 py-1 rounded-full bg-[#242429] border border-[#34343B] text-[#E4E4E7] text-[12px] font-medium flex items-center gap-1.5 transition cursor-pointer">
+                <svg class="w-3.5 h-3.5 text-[#A78BFA]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                  <path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.3 1 2.1v.2h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0012 2z" stroke-linecap="round"/>
+                </svg>
+                <span id="thinkToggleLabel">Think Off</span>
+              </button>
+
+
+              <!-- Active model provider status -->
+              <button id="providerStatusPill" data-action-event="click" data-action="openSettingsModal" data-args="%5B%22provider%22%5D" title="No model is running" class="px-3 py-1 rounded-full border text-[12px] font-medium flex items-center gap-1.5 transition cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  <path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span id="providerStatusText">No model</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- =====================================================================
+       MODAL: CREATE WORKSPACE
+       ===================================================================== -->
+  <div id="createWorkspaceModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-[#18181C] border border-[#2A2A2E] w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-white">Create Workspace</h3>
+        <button data-action-event="click" data-action="closeModal" data-args="%5B%22createWorkspaceModal%22%5D" class="text-[#8E8E98] hover:text-white cursor-pointer">&times;</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Workspace Name</label>
+          <input id="newWsNameInput" type="text" placeholder="e.g. FastAPI Microservice"
+            data-action-event="keydown" data-action="confirmCreateWorkspace" data-pass="event" data-key="Enter"
+            class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white outline-none focus:border-[#8B5CF6]" />
+        </div>
+        <div>
+          <label class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Local Folder</label>
+          <div class="flex gap-2">
+            <input id="newWsPathInput" type="text" placeholder="Browse to an existing folder"
+              data-action-event="keydown" data-action="confirmCreateWorkspace" data-pass="event" data-key="Enter"
+              class="flex-1 min-w-0 bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13px] font-mono text-[#D4D4D8] outline-none focus:border-[#8B5CF6]" />
+            <button data-action-event="click" data-action="browseWorkspaceFolder" class="px-3 py-2 rounded-xl bg-[#222227] hover:bg-[#2C2C33] border border-[#32323A] text-[12.5px] font-semibold text-white cursor-pointer">Browse</button>
+          </div>
+          <p class="mt-1 text-[11px] text-[#7C7C85]">RAG Auto uses this workspace for file and project questions; selectable-text PDFs are supported.</p>
+        </div>
+        <div>
+          <label class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Initial File (Optional)</label>
+          <input id="newWsFileInput" type="text" placeholder="e.g. server.py"
+            data-action-event="keydown" data-action="confirmCreateWorkspace" data-pass="event" data-key="Enter"
+            class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13px] font-mono text-[#D4D4D8] outline-none focus:border-[#8B5CF6]" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button data-action-event="click" data-action="closeModal" data-args="%5B%22createWorkspaceModal%22%5D" class="px-4 py-2 rounded-xl bg-[#222227] text-white text-[13px] font-semibold cursor-pointer">Cancel</button>
+        <button data-action-event="click" data-action="confirmCreateWorkspace" class="px-4 py-2 rounded-xl bg-[#A78BFA] text-[#111113] text-[13px] font-bold cursor-pointer">Create</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- =====================================================================
+       FLOATING SETTINGS WINDOW (With Left Navigation Sidebar)
+       ===================================================================== -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden pointer-events-none flex items-center justify-center p-3 sm:p-6">
+    <div id="settingsFloatingWindow" class="settings-window-centered pointer-events-auto bg-[#161619] border border-[#2E2E36] w-full max-w-3xl h-[82vh] max-h-[620px] rounded-3xl shadow-[0_24px_70px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
+      
+      <!-- Draggable Window Titlebar -->
+      <div id="settingsWindowHeader" class="h-12 px-4 bg-[#1B1B20] border-b border-[#26262D] flex items-center justify-between select-none cursor-grab active:cursor-grabbing shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-6 h-6 rounded-lg bg-[#8B5CF6]/20 border border-[#8B5CF6]/40 text-[#A78BFA] flex items-center justify-center">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"></path>
+            </svg>
+          </div>
+          <span class="text-[13.5px] font-bold text-white tracking-tight">VEDA Settings</span>
+          <span class="hidden sm:inline-block text-[11px] text-[#6E6E77] font-mono">• Drag window</span>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button data-action-event="click" data-action="resetSettingsWindowPosition" title="Center window" class="p-1.5 rounded-lg hover:bg-[#282830] text-[#8E8E98] hover:text-white cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button data-action-event="click" data-action="closeModal" data-args="%5B%22settingsModal%22%5D" title="Close settings" class="p-1.5 rounded-lg hover:bg-red-500/20 text-[#9A9AA2] hover:text-red-400 cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Floating Window Body: Left Settings Sidebar + Right Content Pane -->
+      <div class="flex-1 flex flex-col sm:flex-row min-h-0 overflow-hidden">
+        
+        <!-- LEFT SETTINGS SIDEBAR -->
+        <nav class="w-full sm:w-56 bg-[#131316] border-b sm:border-b-0 sm:border-r border-[#24242B] p-2.5 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto shrink-0">
+          <button id="tabGeneral" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22general%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span>General</span>
+          </button>
+
+          <button id="tabModels" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22models%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+            <span>Models</span>
+          </button>
+
+          <button id="tabReadiness" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22readiness%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Model readiness</span>
+          </button>
+
+          <button id="tabProvider" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22provider%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 bg-[#24242B] text-white transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0 text-[#A78BFA]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>AI Provider</span>
+          </button>
+
+          <button id="tabChat" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22chat%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" stroke-linecap="round"/></svg>
+            <span>Sampling & Chat</span>
+          </button>
+
+          <button id="tabFastapi" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22fastapi%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0 text-[#10B981]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>FastAPI Server</span>
+          </button>
+
+          <button id="tabStorage" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22storage%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" stroke-linejoin="round"/></svg>
+            <span>Workspaces & Disk</span>
+          </button>
+
+          <button id="tabPrivacy" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22privacy%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Privacy & Keys</span>
+          </button>
+        </nav>
+
+        <!-- RIGHT SETTINGS CONTENT AREA -->
+        <div class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#18181C]">
+          <div id="settingsContentScroll" class="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-5">
+
+            <!-- PANE 0: GENERAL -->
+            <div id="settingsPaneGeneral" class="hidden space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">General preferences</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Configure desktop assistant appearance, voice input, and telemetry badges.</p>
+              </div>
+
+              <!-- Appearance & Theme Switcher -->
+              <div class="bg-[#131316] border border-[#282830] rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Interface Theme</div>
+                    <div class="text-[12px] text-[#8E8E98]">Switch VEDA AI desktop surface palette</div>
+                  </div>
+                  <span id="activeThemeBadge" class="px-2.5 py-1 rounded-lg bg-[#222228] font-mono text-[11px] text-[#A78BFA]">Dark</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                  <button id="themeBtn-dark" data-action-event="click" data-action="setAppTheme" data-args="%5B%22dark%22%5D"
+                    class="theme-choice-btn p-2.5 rounded-xl border-2 border-[#8B5CF6] bg-[#8B5CF6]/15 text-left transition cursor-pointer">
+                    <div class="flex items-center gap-2">
+                      <span class="w-3.5 h-3.5 rounded-full bg-[#111113] border border-[#3F3F46]"></span>
+                      <span class="text-[12.5px] font-semibold text-white">Dark</span>
+                    </div>
+                    <div class="text-[10.5px] text-[#9A9AA2] mt-1">Dark Mode</div>
+                  </button>
+
+                  <button id="themeBtn-light" data-action-event="click" data-action="setAppTheme" data-args="%5B%22light%22%5D"
+                    class="theme-choice-btn p-2.5 rounded-xl border border-[#2C2C33] bg-[#18181D] hover:border-[#3E3E48] text-left transition cursor-pointer">
+                    <div class="flex items-center gap-2">
+                      <span class="w-3.5 h-3.5 rounded-full bg-[#F4F4F6] border border-[#A1A1AA]"></span>
+                      <span class="text-[12.5px] font-semibold text-white">Light</span>
+                    </div>
+                    <div class="text-[10.5px] text-[#9A9AA2] mt-1">Light Mode</div>
+                  </button>
+                </div>
+              </div>
+
+              <div class="bg-[#131316] border border-[#282830] rounded-2xl divide-y divide-[#23232A]">
+                <div class="p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Enable Reasoning ("Think") by default</div>
+                    <div class="text-[12px] text-[#8E8E98]">Use low reasoning effort for more complex requests; this can take longer.</div>
+                  </div>
+                  <input id="settingThinkCheckbox" type="checkbox" data-action-event="change" data-action="setThinkMode" data-pass="checked" class="w-4 h-4 accent-[#A78BFA] cursor-pointer" />
+                </div>
+                <div class="p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Local Whisper STT Engine</div>
+                    <div class="text-[12px] text-[#8E8E98]">Whisper multilingual tiny · English, Hindi, and Marathi · offline.</div>
+                  </div>
+                  <span id="whisperStatus" class="px-2.5 py-1 rounded-lg bg-[#222228] font-mono text-[11.5px] text-[#D4D4D8]">Whisper not configured</span>
+                </div>
+                <div class="p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Speech language</div>
+                    <div class="text-[12px] text-[#8E8E98]">Use Auto detect or select English, Hindi, or Marathi for reading and microphone input.</div>
+                  </div>
+                  <select id="settingSpeechLanguage" data-action-event="change" data-action="setSpeechLanguage" data-pass="value" class="max-w-[150px] rounded-lg border border-[#34343C] bg-[#1B1B20] px-2.5 py-2 text-[12px] text-white outline-none focus:border-[#8B5CF6]">
+                    <option value="auto">Auto detect</option>
+                    <option value="en">English</option>
+                    <option value="hi">Hindi</option>
+                    <option value="mr">Marathi</option>
+                  </select>
+                </div>
+                <div class="p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Auto-read VEDA responses</div>
+                    <div class="text-[12px] text-[#8E8E98]">Speak each new response when it appears in the open chat.</div>
+                  </div>
+                  <input id="settingAutoReadResponses" type="checkbox" data-action-event="change" data-action="setAutoReadResponses" data-pass="checked" class="w-4 h-4 accent-[#A78BFA] cursor-pointer" />
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE: MODELS (MODEL LIBRARY) -->
+            <div id="settingsPaneModels" class="hidden space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="text-lg font-bold text-white">Model library</h3>
+                  <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Choose a GGUF model installed in the local models folder.</p>
+                </div>
+                <span id="modelRuntimeBadge" class="px-3 py-1 rounded-full bg-[#222228] border border-[#32323A] text-[#9A9AA2] font-mono text-[11.5px]">No model loaded</span>
+              </div>
+
+              <div class="px-4 py-3 rounded-2xl bg-[#131316] border border-[#28282F] flex items-center justify-between text-[13px] text-[#E4E4E7]">
+                <span>Local model files</span>
+                <span id="modelDirectoryLabel" class="text-[#8E8E98] font-mono text-[11.5px]">models/</span>
+              </div>
+
+              <div class="px-4 py-3 rounded-2xl bg-[#131316] border border-[#28282F] flex items-center justify-between gap-4">
+                <div>
+                  <div class="text-[13.5px] font-semibold text-white">Vision mode</div>
+                  <div class="text-[12px] text-[#8E8E98]">Use the Vision switch in the chat model menu to load or release the matching projector. Changing it restarts a VEDA-managed model.</div>
+                </div>
+              </div>
+
+              <div id="modelLibraryList" class="space-y-2"></div>
+              <button id="loadModelBtn" data-action-event="click" data-action="loadSelectedModel" class="w-full py-2.5 rounded-full bg-white hover:bg-[#E4E4E7] text-[#111113] font-bold text-[13px] cursor-pointer">Load selected model</button>
+            </div>
+
+            <!-- PANE: MODEL READINESS (METRICS & TELEMETRY) -->
+            <div id="settingsPaneReadiness" class="hidden space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">Local runtime status</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Model readiness and speech service availability.</p>
+              </div>
+
+              <div class="bg-[#131316] border border-[#26262C] rounded-2xl p-4 space-y-3">
+                <div class="flex items-end justify-between">
+                  <div>
+                    <span id="metricTokVal" class="text-3xl font-bold text-white tracking-tight">—</span>
+                    <span class="text-[13px] text-[#8E8E98] ml-1">tok/s</span>
+                  </div>
+                  <div class="text-right">
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-[#6E6E77]">Model status</div>
+                    <div id="metricTtftVal" class="text-[15px] font-bold text-white">Not loaded</div>
+                  </div>
+                </div>
+
+                <div class="h-16 w-full rounded-xl bg-[#19191E] overflow-hidden relative">
+                  <svg viewBox="0 0 400 70" preserveAspectRatio="none" class="w-full h-full">
+                    <defs>
+                      <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28" />
+                        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0" />
+                      </linearGradient>
+                    </defs>
+                    <path id="sparkArea" d="M0,45 L57,38 L114,30 L171,35 L228,24 L285,28 L342,20 L400,23 L400,70 L0,70 Z" fill="url(#sparkGrad)" />
+                    <path id="sparkLine" d="M0,45 L57,38 L114,30 L171,35 L228,24 L285,28 L342,20 L400,23" fill="none" stroke="#FFFFFF" stroke-width="2.2" />
+                  </svg>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2.5">
+                <div class="bg-[#131316] border border-[#26262C] rounded-2xl p-3">
+                  <div class="text-[11.5px] text-[#8E8E98]">Backend</div>
+                  <div id="metricBackend" class="text-[13.5px] font-bold text-white mt-1">Checking</div>
+                </div>
+                <div class="bg-[#131316] border border-[#26262C] rounded-2xl p-3">
+                  <div class="text-[11.5px] text-[#8E8E98]">Whisper</div>
+                  <div id="metricWhisper" class="text-[13.5px] font-bold text-white mt-1">Not configured</div>
+                </div>
+                <div class="bg-[#131316] border border-[#26262C] rounded-2xl p-3">
+                  <div class="text-[11.5px] text-[#8E8E98]">Piper TTS</div>
+                  <div id="metricPiper" class="text-[13.5px] font-bold text-white mt-1">Not configured</div>
+                </div>
+              </div>
+
+              <div class="bg-[#131316] border border-[#26262C] rounded-2xl divide-y divide-[#232329] text-[13px]">
+                <div class="px-4 py-3 flex items-center justify-between">
+                  <span class="text-[#8E8E98]">Model</span>
+                  <span id="metricModelName" class="font-semibold text-white">No model</span>
+                </div>
+                <div class="px-4 py-3 flex items-center justify-between">
+                  <span class="text-[#8E8E98]">Quantization</span>
+                  <span id="metricQuant" class="font-mono text-white">—</span>
+                </div>
+                <div class="px-4 py-3 flex items-center justify-between">
+                  <span class="text-[#8E8E98]">Model path</span>
+                  <span id="metricModelPath" class="font-mono text-white truncate max-w-[65%]">—</span>
+                </div>
+              </div>
+
+              <button id="benchmarkBtn" data-action-event="click" data-action="runModelBenchmark" class="w-full py-3 rounded-full bg-white hover:bg-[#E4E4E7] text-[#111113] font-bold text-[13.5px] flex items-center justify-center gap-2 transition cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="M12 14l4-4M3.34 19a10 10 0 1117.32 0" stroke-linecap="round"></path>
+                </svg>
+                <span>Check runtime status</span>
+              </button>
+            </div>
+
+            <!-- PANE 1: AI PROVIDER SETTINGS -->
+            <div id="settingsPaneProvider" class="space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">AI provider settings</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Choose how this workspace generates answers.</p>
+              </div>
+
+              <div id="cardLocalGGUF" data-action-event="click" data-action="selectProviderRadio" data-args="%5B%22local%22%5D" class="p-4 rounded-2xl border-2 border-[#8B5CF6] bg-[#8B5CF6]/10 cursor-pointer transition flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3.5">
+                  <div id="radioDotLocal" class="w-5 h-5 rounded-full border-2 border-[#A78BFA] flex items-center justify-center shrink-0">
+                    <div class="w-2.5 h-2.5 rounded-full bg-[#A78BFA]"></div>
+                  </div>
+                  <div class="w-8 h-8 rounded-lg bg-[#8B5CF6]/20 text-[#A78BFA] flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>
+                  </div>
+                  <div>
+                    <div class="text-[14.5px] font-bold text-white">Local GGUF model</div>
+                    <div class="text-[12.5px] text-[#9A9AA2]">Run privately on this device through a local inference runtime.</div>
+                  </div>
+                </div>
+                <span class="text-[12px] font-medium text-[#A78BFA] shrink-0">Offline</span>
+              </div>
+
+              <div id="cardCloudAPI" data-action-event="click" data-action="selectProviderRadio" data-args="%5B%22cloud%22%5D" class="p-4 rounded-2xl border border-[#2C2C33] bg-[#141417] hover:border-[#3E3E48] cursor-pointer transition flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3.5">
+                  <div id="radioDotCloud" class="w-5 h-5 rounded-full border-2 border-[#52525B] flex items-center justify-center shrink-0">
+                    <div class="w-2.5 h-2.5 rounded-full bg-transparent"></div>
+                  </div>
+                  <div class="w-8 h-8 rounded-lg bg-[#8B5CF6]/15 text-[#A78BFA] flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0012 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 000 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg>
+                  </div>
+                  <div>
+                    <div class="text-[14.5px] font-bold text-white">Cloud API</div>
+                    <div class="text-[12.5px] text-[#9A9AA2]">Use your own API key and a hosted model provider.</div>
+                  </div>
+                </div>
+                <span class="text-[12px] font-medium text-[#8E8E98] shrink-0">Online</span>
+              </div>
+
+              <div id="localFieldsBox" class="space-y-3 pt-1">
+                <label class="block text-[13px] font-semibold text-white">Model file (.gguf)</label>
+                <div class="flex gap-2">
+                  <input id="ggufPathInput" type="text" value="" readonly placeholder="Choose a .gguf file from any folder"
+                    class="flex-1 bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13px] font-mono text-[#D4D4D8] outline-none focus:border-[#8B5CF6]" />
+                  <button id="browseGgufBtn" data-action-event="click" data-action="browseLocalGguf" class="px-4 py-2.5 rounded-xl bg-[#222227] hover:bg-[#2C2C33] border border-[#32323A] text-[13px] font-semibold text-white cursor-pointer">
+                    Browse
+                  </button>
+                </div>
+                <p id="ggufUploadStatus" class="text-[12px] text-[#7C7C85]">Browse anywhere on this PC; VEDA copies the selected model into its models folder.</p>
+              </div>
+
+              <div id="cloudFieldsBox" class="hidden space-y-3.5 pt-1">
+                <div>
+                  <label class="block text-[13px] font-semibold text-white mb-1.5">Provider</label>
+                  <select id="cloudProviderSelect" class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white outline-none focus:border-[#8B5CF6]">
+                    <option value="Google Gemini">Google Gemini</option>
+                    <option value="OpenAI Compatible">OpenAI Compatible</option>
+                    <option value="Anthropic Claude">Anthropic Claude</option>
+                    <option value="Local Ollama (:11434)">Local Ollama (:11434)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[13px] font-semibold text-white mb-1.5">API key</label>
+                  <input id="cloudApiKeyInput" type="password" placeholder="Paste your API key"
+                    class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white placeholder-[#6E6E77] outline-none focus:border-[#8B5CF6]" />
+                </div>
+                <div>
+                  <label class="block text-[13px] font-semibold text-white mb-1.5">Model ID</label>
+                  <input id="cloudModelIdInput" type="text" placeholder="e.g. gemini-2.5-flash"
+                    class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white placeholder-[#6E6E77] outline-none focus:border-[#8B5CF6]" />
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE 2: SAMPLING & CHAT -->
+            <div id="settingsPaneChat" class="hidden space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">Sampling & System Instructions</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Tune decoding parameters and default persona instructions.</p>
+              </div>
+              <div>
+                <label class="block text-[13px] font-semibold text-white mb-1.5">VEDA System Prompt</label>
+                <textarea id="systemPromptInput" rows="3" data-action-event="input" data-action="saveSystemPrompt" data-pass="value" class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl p-3 text-[13px] text-[#E4E4E7] outline-none focus:border-[#8B5CF6]">You are VEDA AI, a private local assistant. Answer the user's request directly, accurately, and concisely. Use practical steps when useful. Use Markdown and language-labeled code blocks when useful. Never invent files or paths, list files unless asked, or append a generic invitation. For greetings, give a brief greeting; for identity questions, answer in one short sentence.</textarea>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="bg-[#131316] border border-[#2A2A30] rounded-xl p-3.5">
+                  <div class="flex justify-between text-[12.5px] mb-1.5">
+                    <span class="text-[#9A9AA2]">Temperature</span>
+                    <span id="tempValDisplay" class="font-mono text-white">0.6</span>
+                  </div>
+                  <input id="temperatureSlider" type="range" min="0" max="1.5" step="0.1" value="0.6" data-action-event="input" data-action="setTextFromInput" data-args="%5B%22tempValDisplay%22%5D" data-pass="value" class="w-full accent-[#A78BFA]" />
+                </div>
+                <div class="bg-[#131316] border border-[#2A2A30] rounded-xl p-3.5">
+                  <div class="flex justify-between text-[12.5px] mb-1.5">
+                    <span class="text-[#9A9AA2]">Top-P Nucleus</span>
+                    <span id="topPValDisplay" class="font-mono text-white">0.9</span>
+                  </div>
+                  <input id="topPSlider" type="range" min="0.1" max="1.0" step="0.05" value="0.9" data-action-event="input" data-action="setTextFromInput" data-args="%5B%22topPValDisplay%22%5D" data-pass="value" class="w-full accent-[#A78BFA]" />
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE 3: FASTAPI SERVER -->
+            <div id="settingsPaneFastapi" class="hidden space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">FastAPI Local Bridge (:8000)</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Local API status and endpoints used by this interface.</p>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-[#131316] border border-[#2A2A30] flex items-center justify-between">
+                <div>
+                  <div id="fastApiStatusText" class="text-[13px] font-bold text-white">Checking local API…</div>
+                  <div class="text-[11.5px] text-[#8E8E98]">REST API • SQLite • local llama.cpp</div>
+                </div>
+                <span id="fastApiStatusPill" class="px-2.5 py-1 rounded-full bg-[#222228] text-[#9A9AA2] text-[11px] font-mono">Checking</span>
+              </div>
+
+              <div class="bg-[#111114] border border-[#28282F] rounded-2xl overflow-hidden">
+                <div class="px-3.5 py-2 bg-[#1A1A1F] border-b border-[#26262C] flex items-center justify-between text-[12px] text-[#9A9AA2]">
+                  <span class="font-mono">Local API examples</span>
+                  <button data-action-event="click" data-action="copyFastApiSnippet" class="text-[#A78BFA] hover:underline cursor-pointer">Copy server code</button>
+                </div>
+                <pre id="fastApiSnippetCode" class="p-3.5 text-[11.5px] font-mono text-[#D4D4D8] overflow-x-auto leading-relaxed">GET  http://127.0.0.1:8000/api/health
+GET  http://127.0.0.1:8000/api/bootstrap
+POST http://127.0.0.1:8000/api/chat
+POST http://127.0.0.1:8000/v1/chat/completions
+
+POST /api/runtime/start
+{ "model_path": "models/your-model.gguf", "context_size": 4096 }
+
+POST /api/audio/transcribe  (multipart file upload)
+POST /api/audio/speak       (JSON: { "text": "Hello" })</pre>
+              </div>
+            </div>
+
+            <!-- PANE 4: WORKSPACES & STORAGE -->
+            <div id="settingsPaneStorage" class="hidden space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">Workspaces & Local Storage</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Manage SQLite conversation index and workspace root directories.</p>
+              </div>
+              <div class="bg-[#131316] border border-[#282830] rounded-2xl p-4 space-y-3 text-[13px]">
+                <div class="flex justify-between">
+                  <span class="text-[#8E8E98]">SQLite Database</span>
+                  <span class="font-mono text-white">data/veda.sqlite3</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-[#8E8E98]">Active Workspaces</span>
+                  <span id="storageWsSummary" class="font-semibold text-white">Loading workspaces…</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                  <span class="text-[#8E8E98]">RAG index</span>
+                  <span id="storageRagStatus" class="font-mono text-white text-right">Not indexed</span>
+                </div>
+                <div class="pt-2 flex gap-2">
+                  <button id="ragIndexBtn" data-action-event="click" data-action="indexWorkspaceRag" class="px-3.5 py-2 rounded-xl bg-[#222228] hover:bg-[#2C2C34] text-white text-[12.5px] font-semibold cursor-pointer">
+                    Index workspace files
+                  </button>
+                  <button data-action-event="click" data-action="exportWorkspaceData" class="px-3.5 py-2 rounded-xl bg-[#222228] hover:bg-[#2C2C34] text-white text-[12.5px] font-semibold cursor-pointer">
+                    Export Backup
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE 5: PRIVACY & SECURITY -->
+            <div id="settingsPanePrivacy" class="hidden space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">Privacy & Keyring Isolation</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Zero-telemetry guarantees for on-device desktop execution.</p>
+              </div>
+              <div class="p-4 rounded-2xl bg-[#142620]/70 border border-[#10B981]/30 text-[13px] text-[#D1FAE5] space-y-1.5">
+                <div class="font-bold text-[#10B981]">Air-Gapped Local Mode Ready</div>
+                <p class="text-[12.5px] text-[#A7F3D0]">When using Local GGUF models, zero prompts, workspace files, or metrics leave 127.0.0.1.</p>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Sticky Footer Action Bar -->
+          <div class="px-5 py-3.5 bg-[#151519] border-t border-[#24242B] flex items-center justify-end gap-2.5 shrink-0">
+            <button data-action-event="click" data-action="closeModal" data-args="%5B%22settingsModal%22%5D" class="px-4 py-2 rounded-xl bg-[#222227] hover:bg-[#2C2C33] text-[13px] font-semibold text-white transition cursor-pointer">
+              Cancel
+            </button>
+            <button data-action-event="click" data-action="saveProviderSettings" class="px-5 py-2 rounded-xl bg-[#A78BFA] hover:bg-[#9061F9] text-[#111113] text-[13px] font-bold transition cursor-pointer">
+              Save settings
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Banner -->
+  <div id="toastBanner" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200">
+    <div id="toastText" class="px-4 py-2 rounded-full bg-[#24242A] border border-[#383842] text-[13px] font-medium text-white shadow-2xl">
+      Notification
+    </div>
+  </div>
+</body>
+</html>
+
+
+
+

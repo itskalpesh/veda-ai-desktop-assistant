@@ -6,18 +6,19 @@
 **Academic programme:** Bachelor of Computer Applications (BCA), Semester VI  
 **University:** Rani Channamma University, Belagavi  
 **Academic year:** 2026–27  
-**Report status:** Implementation-based draft; complete the marked fields and add department-required evidence before submission.
+**Report status:** Implementation-based draft; student and college details are entered, but guide details and college-required submission material remain pending.
 
-| Project record | Details to complete |
+| Project record | Details |
 |---|---|
-| Student name(s) | [Enter the names of the project group] |
-| University seat number(s) | [Enter each USN] |
-| College and department | [Enter the approved college and department names] |
-| Project guide | [Enter the guide's name and designation] |
-| Project title approval date | [Enter the approved date] |
-| Submission date | [Enter the date] |
+| Student name | Kalpesh Kurbetti |
+| University seat number (USN) | U15DB24S0018 |
+| College | VSM's BBA BCA and Degree College Nipani |
+| Department | BCA |
+| Project guide and designation | [To be provided] |
+| Project title approval date | [To be provided] |
+| Submission date | [To be provided] |
 
-> **Submission note:** This report describes the implementation that exists in the repository. It does not invent student identities, approvals, signatures, screenshots, performance figures, or manual test evidence. Apply the college's current report template, confirm its required citation and formatting rules, and add authentic project evidence before submitting. The RCUB syllabus calls for an individual dissertation and describes a main text of about 50–70 A4 pages; this source report should be expanded to the department's required length and format [1].
+> **Submission note:** This report describes the implementation that exists in the repository. It does not invent approvals, signatures, screenshots, performance figures, or manual test evidence. The student and college details above were supplied by the student. Guide details, approval and submission dates, and college-approved certificate/declaration wording are still pending. Apply the college's current report template, confirm its required citation and formatting rules, and add authentic project evidence before submitting. The RCUB syllabus calls for an individual dissertation and describes a main text of about 50–70 A4 pages; this source report should be expanded to the department's required length and format [1].
 
 ---
 
@@ -608,7 +609,8 @@ The `requirements.txt` file contains Python packages. llama.cpp, GGUF weights, W
 
 # Appendix B: Submission evidence checklist
 
-- [ ] Replace every student, USN, college, guide, approval-date, and submission-date placeholder.
+- [x] Enter the supplied student name, USN, college, and department.
+- [ ] Add the project guide's name and designation, and fill in approved title and submission dates.
 - [ ] Insert the college-approved title page, certificate, declaration, and acknowledgement.
 - [ ] Add an approved system context diagram, use-case model, workflow or sequence diagram, and database diagram where required.
 - [x] Add the supplied genuine UI screenshots and describe each figure; the PDF refusal image is explicitly marked diagnostic.

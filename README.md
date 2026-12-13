@@ -83,7 +83,7 @@ From the project directory, run:
 
 The launcher creates `.venv` if needed, installs Python packages from `requirements.txt`, downloads missing runtime and model assets through `setup_assets.ps1`, starts the backend in the background, and opens the GUI in a separate window. It does not open a terminal window.
 
-Open the interface at <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a>. The FastAPI reference is at <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a>. Stop VEDA with:
+Open the interface at <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a>. The FastAPI reference is at <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a>. Stop VEDA with `stop.bat`; it stops the background API and the matching VEDA model process:
 
 <pre><code>.\stop.bat</code></pre>
 

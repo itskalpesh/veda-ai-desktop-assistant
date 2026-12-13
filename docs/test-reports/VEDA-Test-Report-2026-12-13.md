@@ -37,14 +37,25 @@ The full verbose output is preserved in [unittest-results-2026-12-13.txt](unitte
 ## Additional setup checks
 
 - `pip check` reported no broken requirements in the project virtual environment.
-- PowerShell parsing passed for `launch_veda.ps1`, `setup_assets.ps1`, `stop_veda.ps1`, and `tool/quick_settings.ps1`.
-- `node --check frontend/app.js` passed during frontend verification.
+- PowerShell parsing passed for `launch_veda.ps1`, `setup_assets.ps1`, the updated `stop_veda.ps1`, and `tool/quick_settings.ps1`.
+- `node --check frontend/app.js` passed.
+
+## Live Windows startup and chat check
+
+After the automated run, VEDA was started with `start.bat` on the Windows project machine. The first shutdown check exposed an orphaned project-local llama-server process left from an earlier API run. `stop_veda.ps1` was updated to stop a model process only when its executable, configured local port, and model directory match this VEDA installation.
+
+- `start.bat` completed its asset check and launched the GUI without opening a terminal window.
+- `GET /api/health`, `GET /api/bootstrap`, and `GET /api/models` returned HTTP 200. The saved Qwen GGUF model auto-loaded with `ready: true` and `managed_by_veda: true`; Whisper and Piper reported ready, including English, Hindi, and Marathi voices.
+- The VEDA window loaded in Edge. In a temporary, unsaved chat, the model returned the exact requested response before and after a full stop/restart.
+- The updated `stop.bat` closed ports 8000 and 8081 and removed the server PID file. A subsequent `start.bat` restarted the API and model successfully.
+- After the fix, all 38 automated tests passed again, `pip check` found no broken requirements, PowerShell parsing passed, and `node --check frontend/app.js` passed.
+
+This live run verifies startup and a basic local-model reply. It is not a clean installation on a second computer, a full GUI acceptance run, or a speech-quality test.
 
 ## Checks not included in this result
 
-These are not counted as passed tests because no result was recorded:
+These remain unverified:
 
-- Live `/api/health` request from this review environment; local socket access was denied by the environment.
 - Manual clean-install and first-run asset downloads on a second Windows computer.
 - Full GUI acceptance testing across window sizes and multiple Windows versions.
 - Actual model quality, response latency, throughput, memory, and GPU benchmarks.
@@ -57,8 +68,8 @@ Execute these on the computer used for the demonstration. Record the real OS bui
 
 | ID | Test | Expected evidence | Status |
 |---|---|---|---|
-| AT-01 | Start VEDA using `start.bat` | GUI home screen and successful `/api/health` response | Not run in this report |
-| AT-02 | Stop VEDA using `stop.bat` | Confirmation that VEDA-managed processes stop | Not run in this report |
+| AT-01 | Start VEDA using `start.bat` | GUI home screen, HTTP 200 health/bootstrap/model endpoints, saved model ready | Passed on the project Windows machine; second-computer install not tested |
+| AT-02 | Stop VEDA using `stop.bat` | API and verified VEDA model ports close; PID file is removed | Passed after fixing orphaned model cleanup |
 | AT-03 | Create a file in a selected workspace by chat request | User prompt, assistant confirmation, and file visible in the chosen folder | Not run in this report |
 | AT-04 | Ask a question answered from an indexed workspace file | Answer with the actual source file shown | Not run in this report |
 | AT-05 | Copy and move files, including a destination conflict | Result and proof that an existing destination is not overwritten | Not run in this report |
@@ -70,4 +81,4 @@ Execute these on the computer used for the demonstration. Record the real OS bui
 
 ## Conclusion
 
-The automated suite provides repeatable evidence for the behaviours listed above. It does not establish successful installation on every target machine or replace the RCUB demonstration, manual acceptance tests, screenshots, or supervisor review.
+The automated suite and the recorded live startup/chat/shutdown run provide evidence for the behaviours listed above. They do not establish successful installation on every target machine or replace the remaining RCUB demonstration, manual acceptance tests, screenshots, or supervisor review.

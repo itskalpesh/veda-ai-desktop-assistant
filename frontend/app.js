@@ -15,9 +15,17 @@
       topP: 0.9,
       systemPrompt: '',
       providerMode: 'local',
+      providerSettings: { mode: 'local', base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini', api_key_configured: false },
+      mcpConfiguration: null,
+      mcpConfigurationDetails: null,
+      mcpServerEntries: [],
+      workflowPlans: [],
+      promptSkills: [],
+      selectedSkillId: null,
+      agentRuns: [],
+      activeAgentRunId: null,
+      sidebarSections: { workspacesCollapsed: true, workflowPlansCollapsed: true },
       activeModel: 'No model',
-      cloudProvider: 'Google Gemini',
-      cloudModelId: 'gemini-2.5-flash',
       tokPerSec: 28.5,
       ttftMs: 142,
       attachment: null,
@@ -37,6 +45,8 @@
 
     let workspaces = [];
     let recentChats = [];
+    let editingWorkflowPlanId = null;
+    let editingPromptSkillId = null;
     const conversationsDB = {};
     let models = [];
     let backendConnected = false;
@@ -98,6 +108,29 @@
         showToast(`Backend unavailable: ${error.message}`);
       }
       renderWorkspacesTree();
+      try {
+        state.workflowPlans = await apiRequest('/api/plans');
+      } catch (error) {
+        showToast(`Could not load workflow plans: ${error.message}`);
+      }
+      renderWorkflowPlans();
+      try {
+        state.agentRuns = await apiRequest('/api/agent-runs');
+      } catch (error) {
+        showToast(`Could not load agent run history: ${error.message}`);
+      }
+      renderAgentRuns();
+      try {
+        state.promptSkills = await apiRequest('/api/skills');
+        if (!state.promptSkills.some(skill => skill.id === state.selectedSkillId)) {
+          state.selectedSkillId = null;
+          saveLocalPreferences();
+        }
+      } catch (error) {
+        showToast(`Could not load prompt skills: ${error.message}`);
+      }
+      renderPromptSkills();
+      renderPromptSkillPicker();
       renderHistorySidebar();
       updateStorageSummary();
       updateRuntimeUI();
@@ -117,7 +150,9 @@
           topP: state.topP,
           systemPrompt: prompt?.value ?? state.systemPrompt,
           speechLanguage: state.speechLanguage,
-          autoReadResponses: state.autoReadResponses
+          autoReadResponses: state.autoReadResponses,
+          selectedSkillId: state.selectedSkillId,
+          sidebarSections: state.sidebarSections
         }));
       } catch (error) {
         console.warn('Could not save VEDA preferences:', error);
@@ -137,15 +172,30 @@
       const speechLanguage = document.getElementById('settingSpeechLanguage');
       const autoReadCheckbox = document.getElementById('settingAutoReadResponses');
       const oldDefaultPrompt = 'You are VEDA AI, a private local engineering assistant. Give accurate, practical answers and cite workspace files when RAG provides them.';
-      const updatedDefaultPrompt = "You are VEDA AI, a private local assistant. Answer the user's request directly, accurately, and concisely. Use practical steps when useful. Use Markdown and language-labeled code blocks when useful. Never invent files or paths, list files unless asked, or append a generic invitation. For greetings, give a brief greeting; for identity questions, answer in one short sentence.";
+      const oldLocalDefaultPrompt = "You are VEDA AI, a private local assistant. Answer the user's request directly, accurately, and concisely. Use practical steps when useful. Use Markdown and language-labeled code blocks when useful. Never invent files or paths, list files unless asked, or append a generic invitation. For greetings, give a brief greeting; for identity questions, answer in one short sentence.";
+      const updatedDefaultPrompt = "You are VEDA AI, an assistant. Answer the user's request directly, accurately, and concisely. Use practical steps when useful. Use Markdown and language-labeled code blocks when useful. Never invent files or paths, list files unless asked, or append a generic invitation. For greetings, give a brief greeting; for identity questions, answer in one short sentence.";
       if (prompt && typeof preferences.systemPrompt === 'string') {
-        prompt.value = preferences.systemPrompt === oldDefaultPrompt ? updatedDefaultPrompt : preferences.systemPrompt;
+        prompt.value = [oldDefaultPrompt, oldLocalDefaultPrompt].includes(preferences.systemPrompt)
+          ? updatedDefaultPrompt
+          : preferences.systemPrompt;
       }
       if (temperature && Number.isFinite(Number(preferences.temperature))) temperature.value = String(preferences.temperature);
       if (topP && Number.isFinite(Number(preferences.topP))) topP.value = String(preferences.topP);
       state.systemPrompt = prompt?.value.trim() || '';
       state.topP = Number(topP?.value || 0.9);
       state.speechLanguage = ['auto', 'en', 'hi', 'mr'].includes(preferences.speechLanguage) ? preferences.speechLanguage : 'auto';
+      state.selectedSkillId = typeof preferences.selectedSkillId === 'string' ? preferences.selectedSkillId : null;
+      if (preferences.sidebarSections && typeof preferences.sidebarSections === 'object') {
+        state.sidebarSections = {
+          workspacesCollapsed: typeof preferences.sidebarSections.workspacesCollapsed === 'boolean'
+            ? preferences.sidebarSections.workspacesCollapsed
+            : true,
+          workflowPlansCollapsed: typeof preferences.sidebarSections.workflowPlansCollapsed === 'boolean'
+            ? preferences.sidebarSections.workflowPlansCollapsed
+            : true
+        };
+      }
+      updateSidebarSections();
       if (speechLanguage) speechLanguage.value = state.speechLanguage;
       state.autoReadResponses = Boolean(preferences.autoReadResponses);
       if (autoReadCheckbox) autoReadCheckbox.checked = state.autoReadResponses;
@@ -154,6 +204,54 @@
       setTextFromInput('topPValDisplay', topP?.value || '0.9');
       if (preferences.theme === 'dark' || preferences.theme === 'light') {
         setAppTheme(preferences.theme, false);
+      }
+      loadMcpServerEntries();
+    }
+
+    function normalizeMcpServerEntry(entry) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new Error('Each MCP entry must be an object.');
+      }
+      const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) {
+        throw new Error('Server name must start with a letter or number and contain only letters, numbers, dots, underscores, or hyphens.');
+      }
+      if (name.toLowerCase() === 'veda') {
+        throw new Error('The server name "veda" is reserved for VEDA’s built-in server.');
+      }
+      const command = typeof entry.command === 'string' ? entry.command.trim() : '';
+      if (!command) throw new Error('Command is required.');
+      if (!Array.isArray(entry.args) || entry.args.some(argument => typeof argument !== 'string')) {
+        throw new Error('Arguments must be a JSON array containing only strings.');
+      }
+      if (entry.cwd !== undefined && typeof entry.cwd !== 'string') {
+        throw new Error('Working directory must be text.');
+      }
+      const cwd = typeof entry.cwd === 'string' ? entry.cwd.trim() : '';
+      return { name, command, args: [...entry.args], ...(cwd ? { cwd } : {}) };
+    }
+
+    function loadMcpServerEntries() {
+      try {
+        const savedEntries = JSON.parse(localStorage.getItem('veda.mcpServerEntries') || '[]');
+        if (!Array.isArray(savedEntries)) throw new Error('Saved MCP entries must be a list.');
+        const entries = savedEntries.map(normalizeMcpServerEntry);
+        const names = entries.map(entry => entry.name.toLowerCase());
+        if (new Set(names).size !== names.length) throw new Error('Saved MCP entries contain duplicate names.');
+        state.mcpServerEntries = entries;
+      } catch (error) {
+        state.mcpServerEntries = [];
+        showToast(`Could not load saved MCP entries: ${error.message}`);
+      }
+    }
+
+    function saveMcpServerEntries(entries) {
+      try {
+        localStorage.setItem('veda.mcpServerEntries', JSON.stringify(entries));
+        return true;
+      } catch (error) {
+        showToast(`Could not save MCP entries: ${error.message}`);
+        return false;
       }
     }
 
@@ -218,6 +316,21 @@
       models = data.models || [];
       state.modelDirectory = data.models_dir || '';
       state.runtime = data.runtime || { state: 'stopped', ready: false };
+      state.providerSettings = data.provider || state.providerSettings;
+      state.providerMode = state.providerSettings.mode === 'openai_compatible' ? 'cloud' : 'local';
+      const providerUrlInput = document.getElementById('cloudBaseUrlInput');
+      const providerModelInput = document.getElementById('cloudModelIdInput');
+      const providerKeyInput = document.getElementById('cloudApiKeyInput');
+      const providerKeyStatus = document.getElementById('cloudProviderStatus');
+      if (providerUrlInput) providerUrlInput.value = state.providerSettings.base_url || 'https://api.openai.com/v1';
+      if (providerModelInput) providerModelInput.value = state.providerSettings.model || 'gpt-4o-mini';
+      if (providerKeyInput) providerKeyInput.value = '';
+      if (providerKeyStatus) {
+        providerKeyStatus.textContent = state.providerMode === 'cloud' && !state.providerSettings.api_key_configured
+          ? 'No key is currently held in memory. Enter it again if this endpoint requires authentication.'
+          : 'API keys are held in memory only and are cleared when VEDA restarts.';
+      }
+      selectProviderRadio(state.providerMode);
       const runningModel = models.find(model => state.runtime.model && model.path.toLowerCase() === state.runtime.model.toLowerCase());
       state.activeModel = runningModel?.name || (state.runtime.model ? modelDisplayName(state.runtime.model) : 'No model');
       state.audio = data.audio || {};
@@ -259,26 +372,33 @@
       const runtimeBadge = document.getElementById('modelRuntimeBadge');
       const runtimeButton = document.getElementById('loadModelBtn');
       const stateLabel = runtime.ready ? 'Ready' : runtime.state === 'starting' ? 'Starting' : 'Stopped';
-      const modelName = runtime.model
-        ? (models.find(model => model.path.toLowerCase() === runtime.model.toLowerCase())?.name || modelDisplayName(runtime.model))
-        : (state.activeModel && state.activeModel !== 'No model' ? state.activeModel : 'No model');
+      const reportedProvider = String(runtime.provider || runtime.provider_mode || runtime.backend || '').toLowerCase();
+      const configuredCloudProvider = state.providerMode === 'cloud' && state.providerSettings?.mode === 'openai_compatible';
+      const onlineReady = Boolean(configuredCloudProvider || runtime.online_ready || runtime.cloud_ready || runtime.remote_ready ||
+        ((reportedProvider.includes('online') || reportedProvider.includes('cloud') || reportedProvider.includes('remote')) && runtime.ready));
+      const modelReady = Boolean(runtime.ready || onlineReady);
+      const activeProvider = configuredCloudProvider ? 'API set' : onlineReady ? 'Online' : modelReady ? 'Local' : 'No model';
+      const modelName = configuredCloudProvider
+        ? state.providerSettings.model
+        : runtime.model
+          ? (models.find(model => model.path.toLowerCase() === runtime.model.toLowerCase())?.name || modelDisplayName(runtime.model))
+          : (state.activeModel && state.activeModel !== 'No model' ? state.activeModel : 'No model');
 
       if (statusText) statusText.textContent = backendConnected ? 'VEDA API is running at 127.0.0.1:8000' : 'VEDA API is unavailable';
       if (statusPill) {
         statusPill.textContent = backendConnected ? 'Connected' : 'Offline';
         statusPill.className = `px-2.5 py-1 rounded-full text-[11px] font-mono ${backendConnected ? 'bg-[#10B981]/15 text-[#10B981]' : 'bg-red-500/15 text-red-300'}`;
       }
-      const reportedProvider = String(runtime.provider || runtime.provider_mode || runtime.backend || '').toLowerCase();
-      const onlineReady = Boolean(runtime.online_ready || runtime.cloud_ready || runtime.remote_ready ||
-        ((reportedProvider.includes('online') || reportedProvider.includes('cloud') || reportedProvider.includes('remote')) && runtime.ready));
-      const modelReady = Boolean(runtime.ready || onlineReady);
-      const activeProvider = onlineReady ? 'Online' : modelReady ? 'Local' : 'No model';
       if (providerText) providerText.textContent = activeProvider;
       if (providerPill) {
         providerPill.className = `px-3 py-1 rounded-full border text-[12px] font-medium flex items-center gap-1.5 transition cursor-pointer ${modelReady ? 'bg-[#142620] border-[#10B981]/35 text-[#10B981]' : 'bg-[#351B1D] border-red-500/40 text-red-300'}`;
-        providerPill.title = modelReady ? `${activeProvider} model is running` : 'No model is running';
+        providerPill.title = configuredCloudProvider
+          ? 'OpenAI-compatible endpoint configured; connectivity is checked when you chat'
+          : modelReady ? `${activeProvider} model is running` : 'No model is running';
       }
-      if (runtimeBadge) runtimeBadge.textContent = modelReady ? `Loaded • ${modelName}` : stateLabel;
+      if (runtimeBadge) runtimeBadge.textContent = configuredCloudProvider
+        ? `Configured • ${modelName}`
+        : modelReady ? `Loaded • ${modelName}` : stateLabel;
       if (runtimeButton) {
         const canStopModel = runtime.ready && runtime.managed_by_veda;
         const externalModel = runtime.ready && !runtime.managed_by_veda;
@@ -353,10 +473,6 @@
     async function startModel(modelPath) {
       if (state.runtime?.state === 'starting') return;
       const selectedModel = models.find(model => model.path.toLowerCase() === String(modelPath || '').toLowerCase());
-      if (state.runtime?.ready && !state.runtime.managed_by_veda) {
-        showToast('A local model server is already ready');
-        return;
-      }
       if (!backendConnected) {
         showToast('Start VEDA with start.bat before loading a model');
         return;
@@ -367,6 +483,11 @@
         return;
       }
       try {
+        await configureBackendProviderMode('local');
+        if (state.runtime?.ready && !state.runtime.managed_by_veda) {
+          showToast('A local model server is already ready');
+          return;
+        }
         if (state.runtimePollHandle) clearTimeout(state.runtimePollHandle);
         if (state.runtime?.ready && state.runtime.managed_by_veda) {
           if (state.runtime.model?.toLowerCase() === String(selectedPath).toLowerCase()) {
@@ -511,9 +632,39 @@
       }
     }
 
+    function updateSidebarSections() {
+      const sections = [
+        ['workspaces', state.sidebarSections.workspacesCollapsed],
+        ['workflowPlans', state.sidebarSections.workflowPlansCollapsed]
+      ];
+      sections.forEach(([section, collapsed]) => {
+        const content = document.getElementById(`${section}SectionContent`);
+        const toggle = document.getElementById(`${section}SectionToggle`);
+        const chevron = document.getElementById(`${section}SectionChevron`);
+        if (content) content.classList.toggle('hidden', collapsed);
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', String(!collapsed));
+          toggle.title = `${collapsed ? 'Expand' : 'Collapse'} ${section === 'workspaces' ? 'workspaces' : 'workflow plans'}`;
+        }
+        if (chevron) chevron.classList.toggle('rotate-90', !collapsed);
+      });
+    }
+
+    function toggleSidebarSection(section) {
+      const key = section === 'workspaces' ? 'workspacesCollapsed'
+        : section === 'workflowPlans' ? 'workflowPlansCollapsed'
+          : null;
+      if (!key) return;
+      state.sidebarSections[key] = !state.sidebarSections[key];
+      updateSidebarSections();
+      saveLocalPreferences();
+    }
+
     function filterConversations(query) {
       state.searchQuery = (query || '').trim().toLowerCase();
       renderWorkspacesTree();
+      renderWorkflowPlans();
+      renderPromptSkills();
       renderHistorySidebar();
     }
 
@@ -602,6 +753,384 @@
         `;
       }).join('');
       updateStorageSummary();
+    }
+
+    function renderWorkflowPlans() {
+      const container = document.getElementById('workflowPlansContainer');
+      if (!container) return;
+      const query = state.searchQuery;
+      const plans = state.workflowPlans.filter(plan => !query
+        || plan.name.toLowerCase().includes(query)
+        || (plan.description || '').toLowerCase().includes(query));
+      container.innerHTML = plans.length ? plans.map(plan => `
+        <div class="rounded-xl px-2 py-2 hover:bg-[#1E1E23] group">
+          <div class="flex items-center justify-between gap-2">
+            <button ${actionAttrs('openWorkflowPlanEditor', [plan.id])} class="min-w-0 flex-1 text-left cursor-pointer">
+              <span class="block truncate text-[12.5px] font-medium text-[#D4D4D8]">${escapeHtml(plan.name)}</span>
+              <span class="block text-[10.5px] text-[#7C7C85]">${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}</span>
+            </button>
+            <div class="flex shrink-0 items-center gap-1">
+              <button ${actionAttrs('openWorkflowPlanEditor', [plan.id])} title="Edit plan" aria-label="Edit plan"
+                class="flex h-7 w-7 items-center justify-center rounded-lg text-[#A78BFA] hover:bg-[#302744] cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button ${actionAttrs('runWorkflowPlan', [plan.id])} title="Run plan" aria-label="Run plan"
+                class="flex h-7 w-7 items-center justify-center rounded-lg text-[#A78BFA] hover:bg-[#302744] cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M7 4.8v14.4a1 1 0 001.5.86l11.2-7.2a1 1 0 000-1.72L8.5 3.94A1 1 0 007 4.8z"/></svg>
+              </button>
+              <button ${actionAttrs('deleteWorkflowPlan', [plan.id])} title="Delete plan" aria-label="Delete workflow plan" class="flex h-7 w-7 items-center justify-center rounded-lg text-[#8E8E98] hover:bg-red-500/20 hover:text-red-400 cursor-pointer">&times;</button>
+            </div>
+          </div>
+        </div>
+      `).join('') : `<p class="px-2 py-1 text-[11px] text-[#6E6E77]">${query ? 'No matching plans' : 'No saved plans yet'}</p>`;
+    }
+
+    function openWorkflowPlanEditor(planId = null) {
+      const plan = state.workflowPlans.find(item => item.id === planId);
+      editingWorkflowPlanId = plan?.id || null;
+      document.getElementById('workflowPlanModalTitle').textContent = plan ? 'Edit Workflow Plan' : 'Create Workflow Plan';
+      document.getElementById('workflowPlanName').value = plan?.name || '';
+      document.getElementById('workflowPlanDescription').value = plan?.description || '';
+      document.getElementById('workflowPlanTasks').value = JSON.stringify(
+        plan?.tasks || [{ action: 'write_file', path: 'notes/summary.txt', content: 'Replace with your plan output.' }],
+        null,
+        2
+      );
+      document.getElementById('workflowPlanModal').classList.remove('hidden');
+      document.getElementById('workflowPlanName').focus();
+    }
+
+    async function refreshWorkflowPlans() {
+      state.workflowPlans = await apiRequest('/api/plans');
+      renderWorkflowPlans();
+    }
+
+    async function saveWorkflowPlan() {
+      const name = document.getElementById('workflowPlanName').value.trim();
+      const description = document.getElementById('workflowPlanDescription').value.trim();
+      let tasks;
+      try {
+        tasks = JSON.parse(document.getElementById('workflowPlanTasks').value);
+      } catch (error) {
+        showToast('Tasks must be valid JSON.');
+        return;
+      }
+      const payload = { name, description, tasks };
+      const path = editingWorkflowPlanId ? `/api/plans/${encodeURIComponent(editingWorkflowPlanId)}` : '/api/plans';
+      try {
+        await apiRequest(path, { method: editingWorkflowPlanId ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+        await refreshWorkflowPlans();
+        document.getElementById('workflowPlanModal').classList.add('hidden');
+        showToast('Workflow plan saved');
+      } catch (error) {
+        showToast(`Could not save workflow plan: ${error.message}`);
+      }
+    }
+
+    async function deleteWorkflowPlan(planId) {
+      const plan = state.workflowPlans.find(item => item.id === planId);
+      if (!plan || !window.confirm(`Delete the workflow plan "${plan.name}"?`)) return;
+      try {
+        await apiRequest(`/api/plans/${encodeURIComponent(planId)}`, { method: 'DELETE' });
+        await refreshWorkflowPlans();
+        showToast('Workflow plan deleted');
+      } catch (error) {
+        showToast(`Could not delete workflow plan: ${error.message}`);
+      }
+    }
+
+    async function runWorkflowPlan(planId) {
+      const plan = state.workflowPlans.find(item => item.id === planId);
+      if (!plan) return;
+      const requiresWorkspace = plan.tasks.some(task => task.path || task.destination || [
+        'create_file', 'write_file', 'append_file', 'edit_file', 'delete_file', 'read_file',
+        'write_text_in_notepad',
+        'open_workspace_file_in_notepad', 'open_workspace_file_in_app', 'open_workspace_folder',
+        'copy_file', 'move_file'
+      ].includes(task.action));
+      const workspace = workspaces.find(item => item.id === state.activeWorkspaceId);
+      if (requiresWorkspace && !workspace) {
+        showToast('Select a workspace before running this plan.');
+        return;
+      }
+      const scope = workspace ? ` in workspace "${workspace.name}"` : '';
+      if (!window.confirm(`Run "${plan.name}"${scope}? It may change files or open approved desktop apps.`)) return;
+      try {
+        const result = await apiRequest(`/api/plans/${encodeURIComponent(planId)}/run`, {
+          method: 'POST',
+          body: JSON.stringify({ workspace_id: workspace?.id || null })
+        });
+        if (workspace && result.workspace_files) {
+          workspace.files = result.workspace_files;
+          renderWorkspacesTree();
+        }
+        showToast(result.formatted_summary || (result.ok ? 'Workflow completed' : 'Workflow stopped at a failed step'));
+      } catch (error) {
+        showToast(`Could not run workflow plan: ${error.message}`);
+      }
+    }
+
+    function renderAgentRuns() {
+      const container = document.getElementById('agentRunsContainer');
+      if (!container) return;
+      const runs = state.agentRuns.slice(0, 6);
+      container.innerHTML = runs.length ? runs.map(run => `
+        <div class="rounded-xl px-2 py-2 hover:bg-[#1E1E23] group">
+          <div class="flex items-center justify-between gap-2">
+            <button ${actionAttrs('openAgentPlanner', [run.id])} class="min-w-0 flex-1 text-left cursor-pointer">
+              <span class="block truncate text-[12px] font-medium text-[#D4D4D8]">${escapeHtml(run.request_summary)}</span>
+              <span class="block text-[10px] text-[#7C7C85]">${escapeHtml(run.status.replace(/_/g, ' '))} · ${run.steps.length} step${run.steps.length === 1 ? '' : 's'}</span>
+            </button>
+            <button ${actionAttrs('deleteAgentRun', [run.id])} title="Delete run history" class="p-1 rounded hover:bg-red-500/20 text-[#8E8E98] hover:text-red-400 cursor-pointer">&times;</button>
+          </div>
+        </div>
+      `).join('') : '<p class="px-2 py-1 text-[11px] text-[#6E6E77]">No agent runs yet</p>';
+    }
+
+    function renderAgentRunPreview(run) {
+      const form = document.getElementById('agentPlanForm');
+      const preview = document.getElementById('agentPlanPreview');
+      const stepsContainer = document.getElementById('agentPlanSteps');
+      const approveButton = document.getElementById('agentApprovePlanButton');
+      const cancelButton = document.getElementById('agentCancelPlanButton');
+      if (!form || !preview || !stepsContainer || !approveButton || !cancelButton) return;
+      form.classList.add('hidden');
+      preview.classList.remove('hidden');
+      document.getElementById('agentPlanSummary').textContent = run.request_summary;
+      const awaitingApproval = run.status === 'awaiting_approval';
+      document.getElementById('agentPlanStatus').textContent = awaitingApproval
+        ? 'Review every step; approval is required before execution.'
+        : `Status: ${run.status.replace(/_/g, ' ')}`;
+      document.getElementById('agentRunResult').textContent = run.result_summary || '';
+      const steps = run.tasks?.length ? run.tasks : run.steps;
+      stepsContainer.innerHTML = steps.length ? steps.map((step, index) => {
+        const label = `Step ${index + 1}: ${step.action}${step.path ? ` · ${step.path}` : ''}${step.app ? ` · ${step.app}` : ''}${step.status ? ` · ${step.status}` : ''}`;
+        return `<details class="rounded-xl border border-[#2E2E35] bg-[#131316] p-3"${awaitingApproval ? ' open' : ''}>
+          <summary class="cursor-pointer text-[12px] text-[#D4D4D8]">${escapeHtml(label)}</summary>
+          <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-words text-[11px] text-[#9A9AA2]">${escapeHtml(JSON.stringify(step, null, 2))}</pre>
+        </details>`;
+      }).join('') : '<p class="text-[11px] text-[#7C7C85]">No step details were saved.</p>';
+      approveButton.classList.toggle('hidden', !awaitingApproval);
+      cancelButton.textContent = awaitingApproval ? 'Cancel plan' : 'Close';
+    }
+
+    async function refreshAgentRuns() {
+      state.agentRuns = await apiRequest('/api/agent-runs');
+      renderAgentRuns();
+      const activeRun = state.agentRuns.find(run => run.id === state.activeAgentRunId);
+      if (activeRun) renderAgentRunPreview(activeRun);
+      return state.agentRuns;
+    }
+
+    function openAgentPlanner(runId = null) {
+      const modal = document.getElementById('agentPlannerModal');
+      const form = document.getElementById('agentPlanForm');
+      const preview = document.getElementById('agentPlanPreview');
+      const workspaceSelect = document.getElementById('agentWorkspaceSelect');
+      if (!modal || !workspaceSelect) return;
+      workspaceSelect.innerHTML = [
+        '<option value="">No workspace</option>',
+        ...workspaces.map(workspace => `<option value="${escapeHtml(workspace.id)}">${escapeHtml(workspace.name)}</option>`)
+      ].join('');
+      workspaceSelect.value = state.activeWorkspaceId || '';
+      state.activeAgentRunId = runId;
+      modal.classList.remove('hidden');
+      if (runId) {
+        const run = state.agentRuns.find(item => item.id === runId);
+        if (run) renderAgentRunPreview(run);
+        return;
+      }
+      if (form) form.classList.remove('hidden');
+      if (preview) preview.classList.add('hidden');
+      document.getElementById('agentTaskInput').value = '';
+      document.getElementById('agentTaskInput').focus();
+    }
+
+    async function planAgentRun() {
+      const taskInput = document.getElementById('agentTaskInput');
+      const planButton = document.querySelector('#agentPlanForm button[data-action="planAgentRun"]');
+      const request = taskInput.value.trim();
+      if (!request) {
+        showToast('Describe the task before creating a plan.');
+        return;
+      }
+      if (planButton) planButton.disabled = true;
+      try {
+        const run = await apiRequest('/api/agent-runs/plan', {
+          method: 'POST',
+          body: JSON.stringify({
+            request,
+            workspace_id: document.getElementById('agentWorkspaceSelect').value || null,
+            model: state.activeModel
+          })
+        });
+        state.activeAgentRunId = run.id;
+        await refreshAgentRuns();
+        renderAgentRunPreview(run);
+        showToast('Plan ready for your review. Nothing has run yet.');
+      } catch (error) {
+        showToast(`Could not create agent plan: ${error.message}`);
+      } finally {
+        if (planButton) planButton.disabled = false;
+      }
+    }
+
+    async function approveAgentRun() {
+      const run = state.agentRuns.find(item => item.id === state.activeAgentRunId);
+      if (!run || run.status !== 'awaiting_approval') return;
+      if (!window.confirm(`Approve and run all ${run.tasks.length} listed steps? This can change files or open desktop apps.`)) return;
+      const button = document.getElementById('agentApprovePlanButton');
+      if (button) button.disabled = true;
+      try {
+        const result = await apiRequest(`/api/agent-runs/${encodeURIComponent(run.id)}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({ confirmed: true })
+        });
+        if (run.workspace_id && result.workspace_files) {
+          const workspace = workspaces.find(item => item.id === run.workspace_id);
+          if (workspace) workspace.files = result.workspace_files;
+          renderWorkspacesTree();
+        }
+        await refreshAgentRuns();
+        showToast(result.result_summary);
+      } catch (error) {
+        showToast(`Could not run approved plan: ${error.message}`);
+      } finally {
+        if (button) button.disabled = false;
+      }
+    }
+
+    async function cancelAgentRun() {
+      const run = state.agentRuns.find(item => item.id === state.activeAgentRunId);
+      if (!run || run.status !== 'awaiting_approval') {
+        closeModal('agentPlannerModal');
+        return;
+      }
+      try {
+        await apiRequest(`/api/agent-runs/${encodeURIComponent(run.id)}/cancel`, { method: 'POST' });
+        await refreshAgentRuns();
+        showToast('Plan cancelled. No steps were run.');
+      } catch (error) {
+        showToast(`Could not cancel agent plan: ${error.message}`);
+      }
+    }
+
+    async function deleteAgentRun(runId) {
+      const run = state.agentRuns.find(item => item.id === runId);
+      if (!run || !window.confirm(`Delete the saved history for "${run.request_summary}"?`)) return;
+      try {
+        await apiRequest(`/api/agent-runs/${encodeURIComponent(runId)}`, { method: 'DELETE' });
+        if (state.activeAgentRunId === runId) closeModal('agentPlannerModal');
+        state.activeAgentRunId = null;
+        await refreshAgentRuns();
+        showToast('Agent run history deleted');
+      } catch (error) {
+        showToast(`Could not delete agent run history: ${error.message}`);
+      }
+    }
+
+    function renderPromptSkills() {
+      const container = document.getElementById('promptSkillsContainer');
+      if (!container) return;
+      const query = state.searchQuery;
+      const skills = state.promptSkills.filter(skill => !query
+        || skill.name.toLowerCase().includes(query)
+        || (skill.description || '').toLowerCase().includes(query));
+      container.innerHTML = skills.length ? skills.map(skill => {
+        const selected = state.selectedSkillId === skill.id;
+        return `
+          <div class="rounded-xl px-2 py-2 ${selected ? 'bg-[#241B35] border border-[#49366C]' : 'hover:bg-[#1E1E23]'} group">
+            <div class="flex items-center justify-between gap-2">
+              <button ${actionAttrs('setSelectedPromptSkill', [selected ? '' : skill.id])} title="${selected ? 'Stop using skill' : 'Use skill'}"
+                class="min-w-0 flex-1 text-left cursor-pointer">
+                <span class="block truncate text-[12.5px] font-medium text-[#D4D4D8]">${escapeHtml(skill.name)}</span>
+                <span class="block truncate text-[10.5px] text-[#7C7C85]">${selected ? 'Applied to chat' : escapeHtml(skill.description || 'Local instructions')}</span>
+              </button>
+              <div class="flex shrink-0 items-center gap-1">
+                <button ${actionAttrs('openPromptSkillEditor', [skill.id])} title="Edit skill" aria-label="Edit skill"
+                  class="flex h-7 w-7 items-center justify-center rounded-lg text-[#A78BFA] hover:bg-[#302744] cursor-pointer">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <button ${actionAttrs('deletePromptSkill', [skill.id])} title="Delete skill" aria-label="Delete prompt skill" class="flex h-7 w-7 items-center justify-center rounded-lg text-[#8E8E98] hover:bg-red-500/20 hover:text-red-400 cursor-pointer">&times;</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('') : `<p class="px-2 py-1 text-[11px] text-[#6E6E77]">${query ? 'No matching skills' : 'No prompt skills yet'}</p>`;
+    }
+
+    function renderPromptSkillPicker() {
+      const picker = document.getElementById('promptSkillSelect');
+      if (!picker) return;
+      picker.innerHTML = [
+        '<option value="">No skill</option>',
+        ...state.promptSkills.map(skill => `<option value="${escapeHtml(skill.id)}">${escapeHtml(skill.name)}</option>`)
+      ].join('');
+      picker.value = state.selectedSkillId || '';
+    }
+
+    function setSelectedPromptSkill(skillId) {
+      const nextSkillId = skillId || null;
+      if (nextSkillId && !state.promptSkills.some(skill => skill.id === nextSkillId)) {
+        showToast('That prompt skill is no longer available.');
+        return;
+      }
+      state.selectedSkillId = nextSkillId;
+      saveLocalPreferences();
+      renderPromptSkills();
+      renderPromptSkillPicker();
+      const skill = state.promptSkills.find(item => item.id === nextSkillId);
+      showToast(skill ? `Prompt skill selected: ${skill.name}` : 'Prompt skill cleared');
+    }
+
+    function openPromptSkillEditor(skillId = null) {
+      const skill = state.promptSkills.find(item => item.id === skillId);
+      editingPromptSkillId = skill?.id || null;
+      document.getElementById('promptSkillModalTitle').textContent = skill ? 'Edit Prompt Skill' : 'Create Prompt Skill';
+      document.getElementById('promptSkillName').value = skill?.name || '';
+      document.getElementById('promptSkillDescription').value = skill?.description || '';
+      document.getElementById('promptSkillInstructions').value = skill?.instructions || '';
+      document.getElementById('promptSkillModal').classList.remove('hidden');
+      document.getElementById('promptSkillName').focus();
+    }
+
+    async function refreshPromptSkills() {
+      state.promptSkills = await apiRequest('/api/skills');
+      if (!state.promptSkills.some(skill => skill.id === state.selectedSkillId)) {
+        state.selectedSkillId = null;
+        saveLocalPreferences();
+      }
+      renderPromptSkills();
+      renderPromptSkillPicker();
+    }
+
+    async function savePromptSkill() {
+      const payload = {
+        name: document.getElementById('promptSkillName').value.trim(),
+        description: document.getElementById('promptSkillDescription').value.trim(),
+        instructions: document.getElementById('promptSkillInstructions').value.trim()
+      };
+      const path = editingPromptSkillId ? `/api/skills/${encodeURIComponent(editingPromptSkillId)}` : '/api/skills';
+      try {
+        await apiRequest(path, { method: editingPromptSkillId ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+        await refreshPromptSkills();
+        document.getElementById('promptSkillModal').classList.add('hidden');
+        showToast('Prompt skill saved. Select it to apply to chat.');
+      } catch (error) {
+        showToast(`Could not save prompt skill: ${error.message}`);
+      }
+    }
+
+    async function deletePromptSkill(skillId) {
+      const skill = state.promptSkills.find(item => item.id === skillId);
+      if (!skill || !window.confirm(`Delete the prompt skill "${skill.name}"?`)) return;
+      try {
+        await apiRequest(`/api/skills/${encodeURIComponent(skillId)}`, { method: 'DELETE' });
+        await refreshPromptSkills();
+        showToast('Prompt skill deleted');
+      } catch (error) {
+        showToast(`Could not delete prompt skill: ${error.message}`);
+      }
     }
 
     function toggleWorkspaceExpand(wsId) {
@@ -1263,7 +1792,15 @@
         state.voiceListening = false;
         setVoiceActivity(null);
         mic.classList.remove('text-red-400', 'bg-red-500/15');
-        showToast(`Could not start microphone: ${error.message}`);
+        const microphoneMessage = error.name === 'NotAllowedError' || error.name === 'SecurityError'
+          ? 'Microphone access is blocked. Allow microphone access for this site in your browser settings, then try again.'
+          : error.name === 'NotFoundError'
+            ? 'No microphone was found. Connect a microphone and try again.'
+            : error.name === 'NotReadableError'
+              ? 'The microphone is busy or unavailable. Close other recording apps and try again.'
+              : `Could not start microphone: ${error.message}`;
+        mic.title = microphoneMessage;
+        showToast(microphoneMessage);
       }
     }
 
@@ -1466,6 +2003,7 @@
       const replyConversationId = state.activeConvId;
       const replyIsTemporary = state.temporaryMode;
       const replyWorkspaceId = state.activeWorkspaceId;
+      const replySkillId = state.selectedSkillId;
       const history = replyIsTemporary
         ? state.temporaryMessages.slice(0, -1)
         : (replyConversationId && conversationsDB[replyConversationId]
@@ -1487,6 +2025,7 @@
             message_id: userMsg.id,
             title,
             workspace_id: replyWorkspaceId,
+            skill_id: replySkillId,
             prompt: effectivePrompt,
             model: state.activeModel,
             temperature: Number(document.getElementById('temperatureSlider')?.value || 0.6),
@@ -1974,7 +2513,7 @@
         link.click();
         link.remove();
         URL.revokeObjectURL(downloadUrl);
-        showToast('Workspace and conversation backup exported');
+        showToast('VEDA data backup exported');
       } catch (error) {
         showToast(`Could not export backup: ${error.message}`);
       }
@@ -2024,9 +2563,10 @@
       document.body.appendChild(ta);
       ta.select();
       try {
-        document.execCommand('copy');
-      } catch (e) {}
-      document.body.removeChild(ta);
+        return document.execCommand('copy');
+      } finally {
+        document.body.removeChild(ta);
+      }
     }
 
     function openSettingsModal(tabKey = 'provider') {
@@ -2034,6 +2574,143 @@
       const modal = document.getElementById('settingsModal');
       modal.classList.remove('hidden');
       switchSettingsTab(tabKey);
+    }
+
+    function getMcpConfigurationForHost() {
+      if (!state.mcpConfiguration || typeof state.mcpConfiguration !== 'object') return null;
+      const servers = { ...(state.mcpConfiguration.servers || {}) };
+      state.mcpServerEntries.forEach(entry => {
+        servers[entry.name] = {
+          type: 'stdio',
+          command: entry.command,
+          args: entry.args,
+          ...(entry.cwd ? { cwd: entry.cwd } : {})
+        };
+      });
+      return { ...state.mcpConfiguration, servers };
+    }
+
+    function renderMcpServerEntries() {
+      const list = document.getElementById('mcpServerEntriesList');
+      if (list) {
+        list.innerHTML = state.mcpServerEntries.length
+          ? state.mcpServerEntries.map(entry => `
+            <div class="flex items-center justify-between gap-3 rounded-xl border border-[#2A2A30] bg-[#101013] px-3 py-2">
+              <div class="min-w-0">
+                <div class="truncate text-[12px] font-semibold text-[#E4E4E7]">${escapeHtml(entry.name)}</div>
+                <div class="truncate font-mono text-[10.5px] text-[#8E8E98]">${escapeHtml(entry.command)} · ${entry.args.length} argument${entry.args.length === 1 ? '' : 's'}</div>
+              </div>
+              <button ${actionAttrs('removeMcpServerEntry', [entry.name])} title="Remove ${escapeHtml(entry.name)}" aria-label="Remove MCP entry ${escapeHtml(entry.name)}"
+                class="shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-[#FCA5A5] hover:bg-red-500/15 cursor-pointer">Remove</button>
+            </div>
+          `).join('')
+          : '<p class="text-[11.5px] text-[#7C7C85]">No external server entries added.</p>';
+      }
+
+      const code = document.getElementById('mcpConfigCode');
+      const configuration = getMcpConfigurationForHost();
+      if (code && configuration) code.textContent = JSON.stringify(configuration, null, 2);
+      const status = document.getElementById('mcpConfigStatus');
+      if (status && state.mcpConfigurationDetails) {
+        const externalCount = state.mcpServerEntries.length;
+        status.textContent = `stdio server · ${state.mcpConfigurationDetails.toolCount} VEDA read-only tools · ${externalCount} additional host entr${externalCount === 1 ? 'y' : 'ies'} · VEDA API ${state.mcpConfigurationDetails.apiUrl}`;
+      }
+    }
+
+    function addMcpServerEntry() {
+      const nameInput = document.getElementById('mcpEntryName');
+      const commandInput = document.getElementById('mcpEntryCommand');
+      const argsInput = document.getElementById('mcpEntryArgs');
+      const cwdInput = document.getElementById('mcpEntryCwd');
+      let args;
+      try {
+        args = JSON.parse(argsInput.value.trim() || '[]');
+      } catch (error) {
+        showToast(`Arguments must be valid JSON: ${error.message}`);
+        return;
+      }
+
+      let entry;
+      try {
+        entry = normalizeMcpServerEntry({
+          name: nameInput.value,
+          command: commandInput.value,
+          args,
+          cwd: cwdInput.value
+        });
+      } catch (error) {
+        showToast(error.message);
+        return;
+      }
+      if (state.mcpServerEntries.some(saved => saved.name.toLowerCase() === entry.name.toLowerCase())) {
+        showToast(`An MCP entry named "${entry.name}" already exists.`);
+        return;
+      }
+
+      const nextEntries = [...state.mcpServerEntries, entry];
+      if (!saveMcpServerEntries(nextEntries)) return;
+      state.mcpServerEntries = nextEntries;
+      renderMcpServerEntries();
+      nameInput.value = '';
+      commandInput.value = '';
+      argsInput.value = '';
+      cwdInput.value = '';
+      showToast(`Added "${entry.name}" to the copied host configuration. VEDA will not launch it.`);
+    }
+
+    function removeMcpServerEntry(name) {
+      const entry = state.mcpServerEntries.find(saved => saved.name === name);
+      if (!entry) {
+        showToast('That MCP entry is no longer available.');
+        return;
+      }
+      if (!window.confirm(`Remove "${entry.name}" from the saved host configuration?`)) return;
+      const nextEntries = state.mcpServerEntries.filter(saved => saved.name !== name);
+      if (!saveMcpServerEntries(nextEntries)) return;
+      state.mcpServerEntries = nextEntries;
+      renderMcpServerEntries();
+      showToast(`Removed "${entry.name}" from the copied host configuration.`);
+    }
+
+    async function loadMcpConfiguration() {
+      const code = document.getElementById('mcpConfigCode');
+      const status = document.getElementById('mcpConfigStatus');
+      if (!code || !status) return false;
+      code.textContent = 'Loading configuration…';
+      status.textContent = 'Loading MCP setup details…';
+      try {
+        const result = await apiRequest('/api/mcp/config');
+        state.mcpConfiguration = result.configuration;
+        state.mcpConfigurationDetails = { toolCount: result.tools.length, apiUrl: result.api_url };
+        renderMcpServerEntries();
+        return true;
+      } catch (error) {
+        state.mcpConfiguration = null;
+        state.mcpConfigurationDetails = null;
+        code.textContent = 'Configuration unavailable.';
+        status.textContent = `Could not load MCP setup details: ${error.message}`;
+        return false;
+      }
+    }
+
+    async function copyMcpConfiguration() {
+      if (!state.mcpConfiguration && !(await loadMcpConfiguration())) return;
+      const hostConfiguration = getMcpConfigurationForHost();
+      if (!hostConfiguration) {
+        showToast('MCP host configuration is unavailable.');
+        return;
+      }
+      const configuration = JSON.stringify(hostConfiguration, null, 2);
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(configuration);
+        } else if (!copyTextToClipboard(configuration)) {
+          throw new Error('The browser did not allow clipboard access.');
+        }
+        showToast('MCP configuration copied');
+      } catch (error) {
+        showToast(`Could not copy MCP configuration: ${error.message}`);
+      }
     }
 
     function closeModal(modalId) {
@@ -2049,6 +2726,9 @@
         provider: 'settingsPaneProvider',
         chat: 'settingsPaneChat',
         fastapi: 'settingsPaneFastapi',
+        mcp: 'settingsPaneMcp',
+        agentRuns: 'settingsPaneAgentRuns',
+        promptSkills: 'settingsPanePromptSkills',
         storage: 'settingsPaneStorage',
         privacy: 'settingsPanePrivacy'
       };
@@ -2059,6 +2739,9 @@
         provider: 'tabProvider',
         chat: 'tabChat',
         fastapi: 'tabFastapi',
+        mcp: 'tabMcp',
+        agentRuns: 'tabAgentRuns',
+        promptSkills: 'tabPromptSkills',
         storage: 'tabStorage',
         privacy: 'tabPrivacy'
       };
@@ -2081,6 +2764,12 @@
       if (activeTab) {
         activeTab.classList.add('bg-[#24242B]', 'text-white');
         activeTab.classList.remove('text-[#9A9AA2]');
+      }
+      const saveProviderButton = document.getElementById('saveProviderSettingsButton');
+      if (saveProviderButton) saveProviderButton.classList.toggle('hidden', tabKey !== 'provider');
+      if (tabKey === 'mcp') {
+        renderMcpServerEntries();
+        loadMcpConfiguration();
       }
     }
 
@@ -2200,16 +2889,54 @@
       return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
     }
 
-    function saveProviderSettings() {
-      if (state.providerMode === 'cloud') {
-        state.providerMode = 'local';
-        selectProviderRadio('local');
-        showToast('Cloud providers are not connected. VEDA currently runs local models only.');
-        return;
+    async function configureBackendProviderMode(mode) {
+      const baseUrl = document.getElementById('cloudBaseUrlInput')?.value.trim()
+        || state.providerSettings?.base_url
+        || 'https://api.openai.com/v1';
+      const model = document.getElementById('cloudModelIdInput')?.value.trim()
+        || state.providerSettings?.model
+        || 'gpt-4o-mini';
+      const apiKey = document.getElementById('cloudApiKeyInput')?.value.trim() || '';
+      const result = await apiRequest('/api/provider', {
+        method: 'PUT',
+        body: JSON.stringify({
+          mode: mode === 'cloud' ? 'openai_compatible' : 'local',
+          base_url: baseUrl,
+          model,
+          api_key: apiKey
+        })
+      });
+      state.providerSettings = result;
+      state.providerMode = result.mode === 'openai_compatible' ? 'cloud' : 'local';
+      state.activeModel = state.providerMode === 'cloud'
+        ? result.model
+        : state.runtime?.model
+          ? (models.find(item => item.path.toLowerCase() === state.runtime.model.toLowerCase())?.name || modelDisplayName(state.runtime.model))
+          : 'No model';
+      const apiKeyInput = document.getElementById('cloudApiKeyInput');
+      if (apiKeyInput) apiKeyInput.value = '';
+      const apiKeyStatus = document.getElementById('cloudProviderStatus');
+      if (apiKeyStatus) {
+        apiKeyStatus.textContent = result.api_key_configured
+          ? 'API key is held in backend memory only and will need to be entered again after VEDA restarts.'
+          : 'No API key is configured; this may work with local-compatible endpoints that do not require one.';
       }
-      updateRuntimeUI();
-      closeModal('settingsModal');
-      showToast('VEDA settings saved');
+      const composerModel = document.getElementById('composerModelLabel');
+      if (composerModel) composerModel.textContent = state.providerMode === 'cloud' ? result.model : state.activeModel;
+      return result;
+    }
+
+    async function saveProviderSettings() {
+      try {
+        await configureBackendProviderMode(state.providerMode);
+        updateRuntimeUI();
+        closeModal('settingsModal');
+        showToast(state.providerMode === 'cloud'
+          ? 'OpenAI-compatible provider saved. Prompts and selected context will be sent to this endpoint.'
+          : 'Local model provider selected.');
+      } catch (error) {
+        showToast(`Could not save provider settings: ${error.message}`);
+      }
     }
 
     function runModelBenchmark() {

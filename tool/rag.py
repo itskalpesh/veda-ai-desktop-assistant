@@ -26,6 +26,8 @@ RAG_MAX_FILE_BYTES = 25 * 1024 * 1024
 RAG_MAX_TOTAL_BYTES = 100 * 1024 * 1024
 RAG_CHUNK_CHARS = 1200
 RAG_CHUNK_OVERLAP = 180
+RAG_SEARCH_CANDIDATE_MULTIPLIER = 5
+RAG_MAX_SEARCH_CANDIDATES = 60
 MAX_RAG_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
@@ -308,20 +310,56 @@ class RagTool:
 
     def search(self, workspace_id: str, query: str, limit: int = 5) -> list[dict[str, Any]]:
         terms = re.findall(r"[\w]{2,}", query.casefold(), flags=re.UNICODE)[:12]
-        if not terms:
+        if not terms or limit <= 0:
             return []
         match_query = " OR ".join(f'"{term}"*' for term in dict.fromkeys(terms))
+        candidate_limit = min(limit * RAG_SEARCH_CANDIDATE_MULTIPLIER, RAG_MAX_SEARCH_CANDIDATES)
         with self.connect_db() as connection:
             rows = connection.execute(
                 """SELECT file_path, CAST(chunk_index AS INTEGER) AS chunk_index,
+                          content,
                           snippet(rag_chunks, 3, '', '', ' … ', 24) AS excerpt
                    FROM rag_chunks
                    WHERE workspace_id = ? AND content MATCH ?
                    ORDER BY bm25(rag_chunks)
                    LIMIT ?""",
-                (workspace_id, match_query, limit),
+                (workspace_id, match_query, candidate_limit),
             ).fetchall()
-        return [{"path": row["file_path"], "chunk": row["chunk_index"], "excerpt": row["excerpt"]} for row in rows]
+        selected = self._select_diverse_results(rows, limit)
+        return [{"path": row["file_path"], "chunk": row["chunk_index"], "excerpt": row["excerpt"]} for row in selected]
+
+    @staticmethod
+    def _select_diverse_results(candidates: list[Any], limit: int) -> list[Any]:
+        if limit <= 0 or len(candidates) <= limit:
+            return candidates[:max(0, limit)]
+
+        token_sets = [
+            set(re.findall(r"[\w]{2,}", str(candidate["content"]).casefold(), flags=re.UNICODE))
+            for candidate in candidates
+        ]
+        selected: list[int] = []
+        remaining = list(range(len(candidates)))
+        while remaining and len(selected) < limit:
+            def score(candidate_index: int) -> float:
+                relevance = 1 - candidate_index / len(candidates)
+                redundancy = 0.0
+                for selected_index in selected:
+                    union = token_sets[candidate_index] | token_sets[selected_index]
+                    overlap = len(token_sets[candidate_index] & token_sets[selected_index]) / len(union) if union else 0.0
+                    same_file = candidates[candidate_index]["file_path"] == candidates[selected_index]["file_path"]
+                    adjacent_chunks = abs(
+                        int(candidates[candidate_index]["chunk_index"])
+                        - int(candidates[selected_index]["chunk_index"])
+                    ) == 1
+                    if same_file and adjacent_chunks:
+                        overlap = max(overlap, 0.4)
+                    redundancy = max(redundancy, overlap)
+                return 0.65 * relevance - 0.35 * redundancy
+
+            next_index = max(remaining, key=score)
+            selected.append(next_index)
+            remaining.remove(next_index)
+        return [candidates[index] for index in selected]
 
     def status(self, workspace_id: str) -> dict[str, Any]:
         with self.connect_db() as connection:

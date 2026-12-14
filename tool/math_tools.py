@@ -72,6 +72,8 @@ def analyze(values: list[float]) -> dict[str, Any]:
         "range": max(data) - min(data),
     }
     if len(data) > 1:
+        result["population_standard_deviation"] = statistics.pstdev(data)
+        result["population_variance"] = statistics.pvariance(data)
         result["sample_standard_deviation"] = statistics.stdev(data)
         result["sample_variance"] = statistics.variance(data)
     try:

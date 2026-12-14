@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import os
 import shutil
+import sqlite3
 import tempfile
 import unittest
 import uuid
@@ -41,6 +42,19 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual({item["name"] for item in self.workspace["files"]}, {"readme.md", "asset.bin"})
         indexed = veda.index_workspace(self.workspace_id)
         self.assertEqual(indexed["files_indexed"], 1)
+
+    def test_rag_search_diversifies_redundant_chunks(self) -> None:
+        repeated = "alpha beta gamma delta epsilon zeta"
+        (self.root / "first.md").write_text(repeated, encoding="utf-8")
+        (self.root / "duplicate.md").write_text(repeated, encoding="utf-8")
+        (self.root / "different.md").write_text("alpha beta unique topic lambda theta", encoding="utf-8")
+        veda.index_workspace(self.workspace_id)
+
+        results = veda.search_workspace_rag(self.workspace_id, "alpha beta", limit=2)
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(set(results[0]), {"path", "chunk", "excerpt"})
+        self.assertNotEqual(results[0]["path"], results[1]["path"])
 
     def test_refresh_finds_new_and_hidden_files_without_reindexing(self) -> None:
         (self.root / ".env.example").write_text("KEY=value", encoding="utf-8")
@@ -124,7 +138,10 @@ class WorkspaceTests(unittest.TestCase):
     def test_safe_math_and_statistics_tools(self) -> None:
         from tool.math_tools import analyze, calculate
         self.assertEqual(calculate("(2 + 3) * 4")["result"], 20)
-        self.assertEqual(analyze([2, 4, 6])["mean"], 4)
+        result = analyze([4, 8, 10, 14])
+        self.assertEqual(result["mean"], 9)
+        self.assertAlmostEqual(result["population_standard_deviation"], 13 ** 0.5)
+        self.assertAlmostEqual(result["sample_standard_deviation"], (52 / 3) ** 0.5)
         with self.assertRaises(ValueError):
             calculate("__import__('os').system('whoami')")
         with self.assertRaises(ValueError):
@@ -140,6 +157,11 @@ class WorkspaceTests(unittest.TestCase):
         for prompt, expected in cases.items():
             names = {tool["function"]["name"] for tool in veda.workspace_tools_for_prompt(prompt)}
             self.assertIn(expected, names, prompt)
+
+    def test_named_workspace_file_read_skips_broad_rag_retrieval(self) -> None:
+        from tool.intent_router import should_use_workspace_rag
+        prompt = "In my selected workspace, read hello.py and show its exact contents."
+        self.assertFalse(should_use_workspace_rag(prompt))
 
     def test_workspace_and_chat_deletion(self) -> None:
         chat = veda.create_conversation(veda.ConversationCreate(title="remove me", workspace_id=self.workspace_id))
@@ -273,6 +295,89 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertEqual(payload["reasoning_effort"], expected_effort)
                 self.assertEqual(payload["max_tokens"], expected_tokens)
 
+    def test_openai_compatible_provider_saves_configuration_without_api_key(self) -> None:
+        old_api_key = veda.PROVIDER_API_KEY
+        try:
+            with tempfile.TemporaryDirectory(dir=TEST_DATA_ROOT) as settings_dir, patch.object(
+                veda, "DATA_DIR", Path(settings_dir)
+            ):
+                veda.PROVIDER_API_KEY = ""
+                result = veda.configure_provider(veda.ProviderSettingsUpdate(
+                    mode="openai_compatible",
+                    base_url="https://api.example.test/v1",
+                    model="example-model",
+                    api_key="test-secret",
+                ))
+                saved = json.loads((Path(settings_dir) / "settings.json").read_text(encoding="utf-8"))
+                self.assertEqual(result["mode"], "openai_compatible")
+                self.assertTrue(result["api_key_configured"])
+                self.assertEqual(saved["provider"]["model"], "example-model")
+                self.assertNotIn("api_key", saved)
+                self.assertNotIn("test-secret", json.dumps(saved))
+                retained = veda.configure_provider(veda.ProviderSettingsUpdate(
+                    mode="openai_compatible",
+                    base_url="https://api.example.test/v1",
+                    model="example-model",
+                ))
+                self.assertTrue(retained["api_key_configured"])
+                local = veda.configure_provider(veda.ProviderSettingsUpdate(mode="local"))
+                self.assertFalse(local["api_key_configured"])
+        finally:
+            veda.PROVIDER_API_KEY = old_api_key
+
+    def test_openai_compatible_provider_requires_https_for_remote_urls(self) -> None:
+        with self.assertRaises(veda.HTTPException) as error:
+            veda._validate_openai_compatible_base_url("http://provider.example.test/v1")
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(
+            veda._validate_openai_compatible_base_url("http://127.0.0.1:8080/v1"),
+            "http://127.0.0.1:8080/v1",
+        )
+
+    def test_openai_compatible_provider_sends_chat_and_tool_requests(self) -> None:
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+            def read(self, _limit: int) -> bytes:
+                return b'{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call-1"}]}}],"model":"example-model"}'
+
+        old_api_key = veda.PROVIDER_API_KEY
+        try:
+            with tempfile.TemporaryDirectory(dir=TEST_DATA_ROOT) as settings_dir, patch.object(
+                veda, "DATA_DIR", Path(settings_dir)
+            ):
+                veda.PROVIDER_API_KEY = ""
+                veda.configure_provider(veda.ProviderSettingsUpdate(
+                    mode="openai_compatible",
+                    base_url="https://api.example.test/v1",
+                    model="example-model",
+                    api_key="test-secret",
+                ))
+                with patch.object(veda, "_open_provider_request", return_value=FakeResponse()) as open_request, patch.object(
+                    veda.runtime, "health_check"
+                ) as local_health:
+                    message, model = veda._call_llama_response(
+                        [{"role": "user", "content": "hello"}],
+                        "ignored-local-model",
+                        0.4,
+                        tools=[{"type": "function"}],
+                    )
+                request = open_request.call_args.args[0]
+                request_payload = json.loads(request.data)
+                self.assertEqual(request.full_url, "https://api.example.test/v1/chat/completions")
+                self.assertEqual(request.get_header("Authorization"), "Bearer test-secret")
+                self.assertEqual(request_payload["model"], "example-model")
+                self.assertIn("tools", request_payload)
+                self.assertEqual(model, "example-model")
+                self.assertEqual(message["tool_calls"], [{"id": "call-1"}])
+                local_health.assert_not_called()
+        finally:
+            veda.PROVIDER_API_KEY = old_api_key
+
     def test_startup_selects_last_model_or_only_available_model(self) -> None:
         first = self.root / "first.gguf"
         second = self.root / "second.gguf"
@@ -285,6 +390,28 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(context, 8192)
         missing, _ = veda.startup_model_selection({}, [{"path": str(first)}, {"path": str(second)}])
         self.assertIsNone(missing)
+
+    def test_piper_uses_python_module_instead_of_windows_launcher(self) -> None:
+        voice_path = self.root / "voice.onnx"
+        voice_path.touch()
+        Path(f"{voice_path}.json").write_text("{}", encoding="utf-8")
+        output_path = self.root / "speech.wav"
+
+        def fake_run(command: list[str], **_kwargs: object) -> object:
+            output_path.write_bytes(b"RIFFtest")
+            return veda.subprocess.CompletedProcess(command, 0, "", "")
+
+        with patch.dict(veda.os.environ, {"VEDA_PIPER_EXE": ""}), patch.object(
+            veda.importlib.util, "find_spec", side_effect=lambda name: object() if name == "piper_tts" else None
+        ), patch.object(veda.shutil, "which", return_value="piper.exe") as which, patch.object(
+            veda, "PIPER_VOICE_PATHS", {"en": voice_path}
+        ), patch.object(veda.subprocess, "run", side_effect=fake_run) as run:
+            veda._synthesize_speech("Hello", output_path, "en")
+
+        command = run.call_args.args[0]
+        self.assertEqual(command[:3], [veda.sys.executable, "-m", "piper_tts"])
+        self.assertTrue(output_path.is_file())
+        which.assert_not_called()
 
     def test_vision_projector_is_only_passed_when_enabled(self) -> None:
         model = veda.MODELS_DIR / "qwen3.5-2b-Q4_K_M.gguf"
@@ -336,6 +463,530 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("create_workspace_file", {item["function"]["name"] for item in tools})
         self.assertIsNone(veda.workspace_tools_for_prompt("Show me Python code for a calculator"))
 
+    def test_prompt_skill_crud_and_validation(self) -> None:
+        suffix = uuid.uuid4().hex[:8]
+        payload = veda.PromptSkillPayload(
+            name=f"Skill {suffix}",
+            description="Explain a concept",
+            instructions="Use a short definition and one clear example.",
+        )
+        created = veda.create_prompt_skill(payload)
+        try:
+            self.assertEqual(created["instructions"], payload.instructions)
+            self.assertIn(created["id"], {item["id"] for item in veda.get_prompt_skills()})
+            exported = json.loads(veda.export_data().body)
+            self.assertIn(created["id"], {item["id"] for item in exported["prompt_skills"]})
+            with self.assertRaises(veda.HTTPException) as duplicate:
+                veda.create_prompt_skill(payload)
+            self.assertEqual(duplicate.exception.status_code, 409)
+
+            updated = veda.update_prompt_skill(created["id"], veda.PromptSkillPayload(
+                name=f"Updated skill {suffix}",
+                description="Updated description",
+                instructions="Explain with numbered steps.",
+            ))
+            self.assertEqual(updated["description"], "Updated description")
+            self.assertEqual(updated["instructions"], "Explain with numbered steps.")
+
+            with self.assertRaises(veda.HTTPException) as empty_instructions:
+                veda.create_prompt_skill(veda.PromptSkillPayload(
+                    name=f"Empty skill {suffix}",
+                    instructions="   ",
+                ))
+            self.assertEqual(empty_instructions.exception.status_code, 422)
+
+            veda.delete_prompt_skill(created["id"])
+            with self.assertRaises(veda.HTTPException) as missing:
+                veda.update_prompt_skill(created["id"], payload)
+            self.assertEqual(missing.exception.status_code, 404)
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM prompt_skills WHERE id = ?", (created["id"],))
+
+    def test_starter_skills_and_workflow_plans_are_seeded_once(self) -> None:
+        expected_skills = {
+            "Explain code clearly",
+            "Workspace project guide",
+            "Review writing",
+            "Debug an error",
+            "Summarize a document",
+            "Study tutor",
+            "Analyze tabular data",
+            "Design focused tests",
+            "Plan a project milestone",
+            "Prepare release notes",
+        }
+        expected_plans = {
+            "Create a project checklist",
+            "Create a meeting notes template",
+            "Create a bug report template",
+            "Create a test plan template",
+            "Create a study plan template",
+            "Create a release checklist",
+            "Create a project handoff template",
+        }
+        for plan_id, _, _, tasks in (
+            veda.STARTER_WORKFLOW_PLANS
+            + veda.STARTER_WORKFLOW_PLAN_ADDITIONS_V2
+            + veda.STARTER_WORKFLOW_PLAN_ADDITIONS
+        ):
+            with self.subTest(plan=plan_id):
+                self.assertEqual(veda.validate_workflow_tasks(tasks), tasks)
+                self.assertTrue(all(task["action"] == "create_file" for task in tasks))
+        skills_before = {skill["name"] for skill in veda.get_prompt_skills()}
+        plans_before = {plan["name"] for plan in veda.get_workflow_plans()}
+        self.assertTrue(expected_skills.issubset(skills_before))
+        self.assertTrue(expected_plans.issubset(plans_before))
+
+        with veda.connect_db() as connection:
+            veda._seed_starter_content(connection)
+
+        self.assertEqual({skill["name"] for skill in veda.get_prompt_skills()}, skills_before)
+        self.assertEqual({plan["name"] for plan in veda.get_workflow_plans()}, plans_before)
+
+    def test_mcp_config_uses_current_interpreter_and_read_only_server_entry(self) -> None:
+        result = veda.get_mcp_config()
+        server = result["configuration"]["servers"]["veda"]
+
+        self.assertEqual(result["transport"], "stdio")
+        self.assertTrue(result["host_managed"])
+        self.assertEqual(server["type"], "stdio")
+        self.assertEqual(server["command"], veda.sys.executable)
+        self.assertEqual(server["args"], ["-m", "app.mcp_server"])
+        self.assertEqual(server["cwd"], str(veda.ROOT_DIR))
+        self.assertEqual(
+            result["tools"],
+            ["list_workspaces", "search_workspace", "read_workspace_file"],
+        )
+
+    def test_starter_pack_upgrade_preserves_existing_customizations_and_deletions(self) -> None:
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        connection.executescript(
+            """
+            CREATE TABLE prompt_skills (
+                id TEXT PRIMARY KEY, name TEXT UNIQUE, description TEXT, instructions TEXT,
+                created_at TEXT, updated_at TEXT
+            );
+            CREATE TABLE workflow_plans (
+                id TEXT PRIMARY KEY, name TEXT UNIQUE, description TEXT, tasks_json TEXT,
+                created_at TEXT, updated_at TEXT
+            );
+            CREATE TABLE app_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            """
+        )
+        now = veda.utc_now()
+        for skill_id, name, description, instructions in (
+            veda.STARTER_PROMPT_SKILLS + veda.STARTER_PROMPT_SKILL_ADDITIONS_V2
+        ):
+            connection.execute(
+                "INSERT INTO prompt_skills VALUES (?, ?, ?, ?, ?, ?)",
+                (skill_id, name, description, instructions, now, now),
+            )
+        for plan_id, name, description, tasks in (
+            veda.STARTER_WORKFLOW_PLANS + veda.STARTER_WORKFLOW_PLAN_ADDITIONS_V2
+        ):
+            connection.execute(
+                "INSERT INTO workflow_plans VALUES (?, ?, ?, ?, ?, ?)",
+                (plan_id, name, description, json.dumps(tasks), now, now),
+            )
+        connection.execute(
+            "INSERT INTO app_metadata VALUES ('starter_pack_version', ?)",
+            (veda.STARTER_PACK_VERSION_V2,),
+        )
+        connection.execute(
+            "UPDATE prompt_skills SET instructions = ? WHERE id = ?",
+            ("My customized instructions", "starter-skill-explain-code-v1"),
+        )
+        connection.execute(
+            "DELETE FROM prompt_skills WHERE id = ?",
+            ("starter-skill-project-guide-v1",),
+        )
+        connection.execute(
+            "DELETE FROM prompt_skills WHERE id = ?",
+            ("starter-skill-data-analysis-v2",),
+        )
+        connection.execute(
+            "UPDATE workflow_plans SET description = ? WHERE id = ?",
+            ("My customized plan", "starter-plan-project-checklist-v1"),
+        )
+        connection.execute(
+            "DELETE FROM workflow_plans WHERE id = ?",
+            ("starter-plan-meeting-notes-v1",),
+        )
+        connection.execute(
+            "DELETE FROM workflow_plans WHERE id = ?",
+            ("starter-plan-study-plan-v2",),
+        )
+
+        try:
+            veda._seed_starter_content(connection)
+
+            edited_skill = connection.execute(
+                "SELECT instructions FROM prompt_skills WHERE id = ?",
+                ("starter-skill-explain-code-v1",),
+            ).fetchone()
+            self.assertEqual(edited_skill["instructions"], "My customized instructions")
+            self.assertIsNone(connection.execute(
+                "SELECT 1 FROM prompt_skills WHERE id = ?",
+                ("starter-skill-project-guide-v1",),
+            ).fetchone())
+            self.assertIsNone(connection.execute(
+                "SELECT 1 FROM prompt_skills WHERE id = ?",
+                ("starter-skill-data-analysis-v2",),
+            ).fetchone())
+            edited_plan = connection.execute(
+                "SELECT description FROM workflow_plans WHERE id = ?",
+                ("starter-plan-project-checklist-v1",),
+            ).fetchone()
+            self.assertEqual(edited_plan["description"], "My customized plan")
+            self.assertIsNone(connection.execute(
+                "SELECT 1 FROM workflow_plans WHERE id = ?",
+                ("starter-plan-meeting-notes-v1",),
+            ).fetchone())
+            self.assertIsNone(connection.execute(
+                "SELECT 1 FROM workflow_plans WHERE id = ?",
+                ("starter-plan-study-plan-v2",),
+            ).fetchone())
+            for skill_id, *_ in veda.STARTER_PROMPT_SKILL_ADDITIONS:
+                self.assertIsNotNone(connection.execute(
+                    "SELECT 1 FROM prompt_skills WHERE id = ?", (skill_id,)
+                ).fetchone())
+            for plan_id, *_ in veda.STARTER_WORKFLOW_PLAN_ADDITIONS:
+                self.assertIsNotNone(connection.execute(
+                    "SELECT 1 FROM workflow_plans WHERE id = ?", (plan_id,)
+                ).fetchone())
+
+            added_skill_id = veda.STARTER_PROMPT_SKILL_ADDITIONS[0][0]
+            connection.execute("DELETE FROM prompt_skills WHERE id = ?", (added_skill_id,))
+            veda._seed_starter_content(connection)
+            self.assertIsNone(connection.execute(
+                "SELECT 1 FROM prompt_skills WHERE id = ?", (added_skill_id,)
+            ).fetchone())
+        finally:
+            connection.close()
+
+    def test_starter_pack_upgrade_from_v1_adds_all_later_entries(self) -> None:
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        connection.executescript(
+            """
+            CREATE TABLE prompt_skills (
+                id TEXT PRIMARY KEY, name TEXT UNIQUE, description TEXT, instructions TEXT,
+                created_at TEXT, updated_at TEXT
+            );
+            CREATE TABLE workflow_plans (
+                id TEXT PRIMARY KEY, name TEXT UNIQUE, description TEXT, tasks_json TEXT,
+                created_at TEXT, updated_at TEXT
+            );
+            CREATE TABLE app_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            """
+        )
+        now = veda.utc_now()
+        for skill_id, name, description, instructions in veda.STARTER_PROMPT_SKILLS:
+            connection.execute(
+                "INSERT INTO prompt_skills VALUES (?, ?, ?, ?, ?, ?)",
+                (skill_id, name, description, instructions, now, now),
+            )
+        for plan_id, name, description, tasks in veda.STARTER_WORKFLOW_PLANS:
+            connection.execute(
+                "INSERT INTO workflow_plans VALUES (?, ?, ?, ?, ?, ?)",
+                (plan_id, name, description, json.dumps(tasks), now, now),
+            )
+        connection.execute(
+            "INSERT INTO app_metadata VALUES ('starter_pack_version', ?)",
+            (veda.STARTER_PACK_VERSION_V1,),
+        )
+        connection.execute(
+            "UPDATE prompt_skills SET instructions = ? WHERE id = ?",
+            ("My v1 customization", "starter-skill-explain-code-v1"),
+        )
+        connection.execute(
+            "DELETE FROM workflow_plans WHERE id = ?",
+            ("starter-plan-meeting-notes-v1",),
+        )
+
+        try:
+            veda._seed_starter_content(connection)
+
+            edited_skill = connection.execute(
+                "SELECT instructions FROM prompt_skills WHERE id = ?",
+                ("starter-skill-explain-code-v1",),
+            ).fetchone()
+            self.assertEqual(edited_skill["instructions"], "My v1 customization")
+            self.assertIsNone(connection.execute(
+                "SELECT 1 FROM workflow_plans WHERE id = ?",
+                ("starter-plan-meeting-notes-v1",),
+            ).fetchone())
+            for skill_id, *_ in (
+                veda.STARTER_PROMPT_SKILL_ADDITIONS_V2
+                + veda.STARTER_PROMPT_SKILL_ADDITIONS
+            ):
+                self.assertIsNotNone(connection.execute(
+                    "SELECT 1 FROM prompt_skills WHERE id = ?", (skill_id,)
+                ).fetchone())
+            for plan_id, *_ in (
+                veda.STARTER_WORKFLOW_PLAN_ADDITIONS_V2
+                + veda.STARTER_WORKFLOW_PLAN_ADDITIONS
+            ):
+                self.assertIsNotNone(connection.execute(
+                    "SELECT 1 FROM workflow_plans WHERE id = ?", (plan_id,)
+                ).fetchone())
+        finally:
+            connection.close()
+
+    def test_agent_planning_requires_explicit_approval_and_saves_summary_history(self) -> None:
+        task_content = "Write a concise project overview."
+        proposed_tasks = [{
+            "action": "create_file",
+            "path": "AGENT-OVERVIEW.md",
+            "content": task_content,
+        }]
+        planned_response = {
+            "tool_calls": [{
+                "id": "plan-1",
+                "type": "function",
+                "function": {
+                    "name": "propose_workflow",
+                    "arguments": json.dumps({"tasks": proposed_tasks}),
+                },
+            }]
+        }
+        with patch.object(veda, "_call_llama_response", return_value=(planned_response, "mock-model")) as planner:
+            run = veda.plan_agent_run(veda.AgentPlanRequest(
+                request="Create an overview file",
+                workspace_id=self.workspace_id,
+                model="mock-model",
+            ))
+        try:
+            self.assertEqual(run["status"], "awaiting_approval")
+            self.assertEqual(run["tasks"], proposed_tasks)
+            self.assertFalse((self.root / "AGENT-OVERVIEW.md").exists())
+            planner.assert_called_once()
+
+            with self.assertRaises(veda.HTTPException) as missing_consent:
+                veda.approve_agent_run(run["id"], veda.AgentRunApprovalRequest(confirmed=False))
+            self.assertEqual(missing_consent.exception.status_code, 400)
+            self.assertFalse((self.root / "AGENT-OVERVIEW.md").exists())
+
+            completed = veda.approve_agent_run(run["id"], veda.AgentRunApprovalRequest(confirmed=True))
+            self.assertEqual(completed["status"], "completed")
+            self.assertEqual((self.root / "AGENT-OVERVIEW.md").read_text(encoding="utf-8"), task_content)
+            self.assertEqual(completed["result_summary"], "Completed all 1 approved steps.")
+
+            history = next(item for item in veda.get_agent_runs() if item["id"] == run["id"])
+            self.assertEqual(history["tasks"], [])
+            self.assertEqual(history["steps"], [{
+                "action": "create_file",
+                "path": "AGENT-OVERVIEW.md",
+                "status": "completed",
+            }])
+            with veda.connect_db() as connection:
+                saved = connection.execute(
+                    "SELECT request_text, tasks_json FROM agent_runs WHERE id = ?", (run["id"],)
+                ).fetchone()
+            self.assertIsNone(saved["request_text"])
+            self.assertIsNone(saved["tasks_json"])
+            exported = json.loads(veda.export_data().body)
+            self.assertIn(run["id"], {item["id"] for item in exported["agent_runs"]})
+
+            with self.assertRaises(veda.HTTPException) as repeated_approval:
+                veda.approve_agent_run(run["id"], veda.AgentRunApprovalRequest(confirmed=True))
+            self.assertEqual(repeated_approval.exception.status_code, 409)
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM agent_runs WHERE id = ?", (run["id"],))
+
+    def test_agent_plan_rejects_unsafe_paths_and_cancel_preserves_only_summary(self) -> None:
+        invalid_response = {
+            "tool_calls": [{
+                "function": {
+                    "name": "propose_workflow",
+                    "arguments": json.dumps({"tasks": [
+                        {"action": "create_file", "path": "../outside.txt", "content": "blocked"}
+                    ]}),
+                },
+            }]
+        }
+        with patch.object(veda, "_call_llama_response", return_value=(invalid_response, "mock-model")):
+            with self.assertRaises(veda.HTTPException) as invalid_plan:
+                veda.plan_agent_run(veda.AgentPlanRequest(request="Write a file", workspace_id=self.workspace_id))
+        self.assertEqual(invalid_plan.exception.status_code, 502)
+
+        dynamically_generated_response = {
+            "tool_calls": [{
+                "function": {
+                    "name": "propose_workflow",
+                    "arguments": json.dumps({"tasks": [
+                        {"action": "write_text_in_notepad", "text": "Draft a summary later"}
+                    ]}),
+                },
+            }]
+        }
+        with patch.object(veda, "_call_llama_response", return_value=(dynamically_generated_response, "mock-model")):
+            with self.assertRaises(veda.HTTPException) as unreviewable_action:
+                veda.plan_agent_run(veda.AgentPlanRequest(request="Write and open a summary", workspace_id=self.workspace_id))
+        self.assertEqual(unreviewable_action.exception.status_code, 502)
+
+        pending_response = {
+            "tool_calls": [{
+                "function": {
+                    "name": "propose_workflow",
+                    "arguments": json.dumps({"tasks": [
+                        {"action": "create_file", "path": "CANCELLED.txt", "content": "private draft"}
+                    ]}),
+                },
+            }]
+        }
+        with patch.object(veda, "_call_llama_response", return_value=(pending_response, "mock-model")):
+            run = veda.plan_agent_run(veda.AgentPlanRequest(request="Create a file", workspace_id=self.workspace_id))
+        try:
+            cancelled = veda.cancel_agent_run(run["id"])
+            self.assertEqual(cancelled["status"], "cancelled")
+            self.assertEqual(cancelled["tasks"], [])
+            self.assertFalse((self.root / "CANCELLED.txt").exists())
+            with veda.connect_db() as connection:
+                saved = connection.execute(
+                    "SELECT request_text, tasks_json FROM agent_runs WHERE id = ?", (run["id"],)
+                ).fetchone()
+            self.assertIsNone(saved["request_text"])
+            self.assertIsNone(saved["tasks_json"])
+            with self.assertRaises(veda.HTTPException) as second_cancel:
+                veda.cancel_agent_run(run["id"])
+            self.assertEqual(second_cancel.exception.status_code, 409)
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM agent_runs WHERE id = ?", (run["id"],))
+
+    def test_agent_execution_stops_at_first_failure_without_retrying(self) -> None:
+        proposed_tasks = [
+            {"action": "create_file", "path": "one.txt", "content": "first"},
+            {"action": "create_file", "path": "two.txt", "content": "second"},
+            {"action": "create_file", "path": "three.txt", "content": "third"},
+        ]
+        planned_response = {
+            "tool_calls": [{
+                "function": {
+                    "name": "propose_workflow",
+                    "arguments": json.dumps({"tasks": proposed_tasks}),
+                },
+            }]
+        }
+        with patch.object(veda, "_call_llama_response", return_value=(planned_response, "mock-model")):
+            run = veda.plan_agent_run(veda.AgentPlanRequest(
+                request="Create three files",
+                workspace_id=self.workspace_id,
+            ))
+        try:
+            with patch.object(
+                veda, "_execute_workflow_task", return_value={"ok": False, "error": "raw failure detail"}
+            ) as execute_task:
+                result = veda.approve_agent_run(run["id"], veda.AgentRunApprovalRequest(confirmed=True))
+            execute_task.assert_called_once()
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["steps"], [
+                {"action": "create_file", "path": "one.txt", "status": "failed"},
+                {"action": "create_file", "path": "two.txt", "status": "not_run"},
+                {"action": "create_file", "path": "three.txt", "status": "not_run"},
+            ])
+            self.assertNotIn("raw failure detail", result["result_summary"])
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM agent_runs WHERE id = ?", (run["id"],))
+
+    def test_agent_plans_enforce_six_step_limit(self) -> None:
+        def planner_response(tasks: list[dict[str, str]]) -> tuple[dict[str, object], str]:
+            return {
+                "tool_calls": [{
+                    "function": {
+                        "name": "propose_workflow",
+                        "arguments": json.dumps({"tasks": tasks}),
+                    },
+                }]
+            }, "mock-model"
+
+        six_tasks = [
+            {"action": "create_file", "path": f"step-{index}.txt", "content": "preview"}
+            for index in range(6)
+        ]
+        with patch.object(veda, "_call_llama_response", return_value=planner_response(six_tasks)):
+            run = veda.plan_agent_run(veda.AgentPlanRequest(request="Create six files", workspace_id=self.workspace_id))
+        try:
+            self.assertEqual(len(run["tasks"]), 6)
+            self.assertEqual(run["status"], "awaiting_approval")
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM agent_runs WHERE id = ?", (run["id"],))
+
+        seven_tasks = six_tasks + [{"action": "create_file", "path": "step-6.txt", "content": "preview"}]
+        with patch.object(veda, "_call_llama_response", return_value=planner_response(seven_tasks)):
+            with self.assertRaises(veda.HTTPException) as too_many_steps:
+                veda.plan_agent_run(veda.AgentPlanRequest(request="Create seven files", workspace_id=self.workspace_id))
+        self.assertEqual(too_many_steps.exception.status_code, 502)
+
+    def test_interrupted_agent_run_is_marked_failed_without_resume(self) -> None:
+        run_id = f"agent-interrupted-{uuid.uuid4().hex[:8]}"
+        now = veda.utc_now()
+        with veda.connect_db() as connection:
+            connection.execute(
+                """INSERT INTO agent_runs(
+                       id, request_summary, request_text, tasks_json, steps_json, status, created_at, updated_at
+                   ) VALUES(?, ?, ?, ?, '[]', 'running', ?, ?)""",
+                (
+                    run_id,
+                    "Create a file",
+                    "Create a file with private draft text",
+                    json.dumps([{"action": "create_file", "path": "interrupted.txt", "content": "private draft"}]),
+                    now,
+                    now,
+                ),
+            )
+        try:
+            veda.init_db()
+            history = next(item for item in veda.get_agent_runs() if item["id"] == run_id)
+            self.assertEqual(history["status"], "failed")
+            self.assertEqual(history["tasks"], [])
+            self.assertIn("did not resume", history["result_summary"])
+            with veda.connect_db() as connection:
+                saved = connection.execute(
+                    "SELECT request_text, tasks_json FROM agent_runs WHERE id = ?", (run_id,)
+                ).fetchone()
+            self.assertIsNone(saved["request_text"])
+            self.assertIsNone(saved["tasks_json"])
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM agent_runs WHERE id = ?", (run_id,))
+
+    def test_chat_applies_only_the_explicitly_selected_prompt_skill(self) -> None:
+        suffix = uuid.uuid4().hex[:8]
+        skill = veda.create_prompt_skill(veda.PromptSkillPayload(
+            name=f"Explain concepts {suffix}",
+            description="",
+            instructions="Define technical terms before using them.",
+        ))
+        captured_systems: list[str] = []
+
+        def model_call(messages: list[dict[str, object]], *_args: object, **_kwargs: object) -> tuple[dict[str, object], str]:
+            captured_systems.append(str(messages[0]["content"]))
+            return {"content": "A concise explanation.", "tool_calls": []}, "mock-model"
+
+        try:
+            with patch.object(veda.runtime, "health_check", return_value=True), patch.object(
+                veda, "_call_llama_response", side_effect=model_call
+            ):
+                veda.chat(veda.ChatRequest(prompt="Explain recursion", skill_id=skill["id"], temporary=True))
+                veda.chat(veda.ChatRequest(prompt="Explain recursion", temporary=True))
+
+            self.assertIn("Define technical terms before using them.", captured_systems[0])
+            self.assertIn(skill["name"], captured_systems[0])
+            self.assertNotIn("Define technical terms before using them.", captured_systems[1])
+            with self.assertRaises(veda.HTTPException) as missing_skill:
+                veda.chat(veda.ChatRequest(prompt="Explain recursion", skill_id="missing-skill", temporary=True))
+            self.assertEqual(missing_skill.exception.status_code, 404)
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM prompt_skills WHERE id = ?", (skill["id"],))
+
     def test_workflow_tool_runs_file_steps_in_order(self) -> None:
         result = veda._execute_workspace_ai_tool(self.workspace_id, "execute_workflow", {
             "tasks": [
@@ -349,6 +1000,75 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual((self.root / "hello.py").read_text(encoding="utf-8"), "print('hello')\nprint('world')")
         self.assertIn("Workflow results", result["formatted_summary"])
 
+    def test_workflow_plan_crud_and_validation(self) -> None:
+        suffix = uuid.uuid4().hex[:8]
+        payload = veda.WorkflowPlanPayload(
+            name=f"Plan {suffix}",
+            description="Create a workspace note",
+            tasks=[{"action": "write_file", "path": "notes/result.txt", "content": "saved"}],
+        )
+        created = veda.create_workflow_plan(payload)
+        try:
+            self.assertEqual(created["tasks"], payload.tasks)
+            self.assertIn(created["id"], {item["id"] for item in veda.get_workflow_plans()})
+            exported = json.loads(veda.export_data().body)
+            self.assertIn(created["id"], {item["id"] for item in exported["workflow_plans"]})
+            with self.assertRaises(veda.HTTPException) as duplicate:
+                veda.create_workflow_plan(payload)
+            self.assertEqual(duplicate.exception.status_code, 409)
+
+            updated = veda.update_workflow_plan(created["id"], veda.WorkflowPlanPayload(
+                name=f"Renamed {suffix}",
+                description="Updated note",
+                tasks=[{"action": "write_file", "path": "notes/updated.txt", "content": "updated"}],
+            ))
+            self.assertEqual(updated["name"], f"Renamed {suffix}")
+            self.assertEqual(updated["description"], "Updated note")
+
+            with self.assertRaises(veda.HTTPException) as invalid:
+                veda.create_workflow_plan(veda.WorkflowPlanPayload(
+                    name=f"Unsafe {suffix}",
+                    tasks=[{"action": "write_file", "path": "../outside.txt", "content": "no"}],
+                ))
+            self.assertEqual(invalid.exception.status_code, 422)
+
+            veda.delete_workflow_plan(created["id"])
+            with self.assertRaises(veda.HTTPException) as missing:
+                veda.update_workflow_plan(created["id"], payload)
+            self.assertEqual(missing.exception.status_code, 404)
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM workflow_plans WHERE id = ?", (created["id"],))
+
+    def test_workflow_plan_runs_in_selected_workspace_and_stops_on_failure(self) -> None:
+        suffix = uuid.uuid4().hex[:8]
+        plan = veda.create_workflow_plan(veda.WorkflowPlanPayload(
+            name=f"Run plan {suffix}",
+            tasks=[
+                {"action": "create_file", "path": "plan-output.txt", "content": "first"},
+                {"action": "append_file", "path": "plan-output.txt", "content": " second"},
+            ],
+        ))
+        try:
+            with self.assertRaises(veda.HTTPException) as missing_workspace:
+                veda.run_workflow_plan(plan["id"], veda.WorkflowPlanRunRequest())
+            self.assertEqual(missing_workspace.exception.status_code, 422)
+
+            result = veda.run_workflow_plan(plan["id"], veda.WorkflowPlanRunRequest(workspace_id=self.workspace_id))
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["completed"], 2)
+            self.assertEqual((self.root / "plan-output.txt").read_text(encoding="utf-8"), "first second")
+            self.assertIn("plan-output.txt", {item["name"] for item in result["workspace_files"]})
+
+            with patch.object(veda, "_execute_workflow_task", return_value={"ok": False, "error": "stop here"}) as run_step:
+                stopped = veda.run_workflow_plan(plan["id"], veda.WorkflowPlanRunRequest(workspace_id=self.workspace_id))
+            self.assertFalse(stopped["ok"])
+            self.assertEqual(len(stopped["steps"]), 1)
+            run_step.assert_called_once()
+        finally:
+            with veda.connect_db() as connection:
+                connection.execute("DELETE FROM workflow_plans WHERE id = ?", (plan["id"],))
+
     def test_notepad_workflow_creates_and_opens_workspace_note(self) -> None:
         with patch.object(veda, "open_windows_app", return_value={"ok": True, "app": "notepad"}) as open_app:
             result = veda._execute_workspace_ai_tool(self.workspace_id, "execute_workflow", {
@@ -357,6 +1077,24 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual((self.root / "notes" / "ai-features.txt").read_text(encoding="utf-8"), "AI features")
         open_app.assert_called_once_with("notepad", self.root / "notes" / "ai-features.txt")
+
+    def test_unsaved_notepad_draft_stays_outside_workspace(self) -> None:
+        opened_paths: list[Path] = []
+
+        def fake_desktop_action(payload):
+            path = Path(payload.file_path)
+            opened_paths.append(path)
+            return {"ok": True, "app": "notepad", "file_path": str(path)}
+
+        with patch.object(veda, "desktop_action", side_effect=fake_desktop_action):
+            result = veda._execute_workspace_ai_tool(self.workspace_id, "execute_workflow", {
+                "tasks": [{"action": "write_text_in_notepad", "text": "VEDA desktop workflow test"}]
+            }, user_request="Open Notepad and write exactly this one-line note: VEDA desktop workflow test. Do not save a file.")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["steps"][0]["result"]["temporary"])
+        self.assertEqual(opened_paths[0].read_text(encoding="utf-8"), "VEDA desktop workflow test")
+        self.assertFalse((self.root / "notes").exists())
+        opened_paths[0].unlink(missing_ok=True)
 
     def test_desktop_workflow_tools_are_available_without_workspace(self) -> None:
         tools = veda.workspace_tools_for_prompt("open notepad and add text about AI features", has_workspace=False)
@@ -389,6 +1127,11 @@ class WorkspaceTests(unittest.TestCase):
             "I want to understand what this project does.", has_workspace=True
         )}
         self.assertIn("read_workspace_file", project_question)
+
+        explicit_read = {item["function"]["name"] for item in veda.workspace_tools_for_prompt(
+            "In the selected workspace, use the read_workspace_file tool on probe.txt.", has_workspace=True
+        )}
+        self.assertIn("read_workspace_file", explicit_read)
 
         how_to = veda.workspace_tools_for_prompt("How do I create a Python file?", has_workspace=True)
         self.assertIsNone(how_to)

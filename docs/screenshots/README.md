@@ -4,16 +4,19 @@ These PNG files are captures of VEDA's Windows interface, supplied for the RCUB 
 
 | Image | Evidence shown | Use and qualification |
 |---|---|---|
-| [00-home-screen.png](00-home-screen.png) | VEDA home screen with the workspace sidebar and Local model status | Main application screen |
-| [01-chart-output.png](01-chart-output.png) | Bar chart with North 12, South 8, and West 15 | Chart display; the prompt and labels are visible |
-| [02-workspace-files-sidebar.png](02-workspace-files-sidebar.png) | Workspace file list and chat list | Cropped sidebar view |
-| [03-chat-options-menu.png](03-chat-options-menu.png) | Chat options, model readiness, settings, and export menu | Cropped menu view |
-| [04-message-composer.png](04-message-composer.png) | Composer, model selector, Think status, and Local badge | Cropped composer view |
-| [05-model-switcher-vision.png](05-model-switcher-vision.png) | Model picker and Vision toggle state | Cropped model-menu view |
-| [06-settings-ai-provider.png](06-settings-ai-provider.png) | Local GGUF and Cloud API provider settings | Shows the settings UI only; it does not prove Cloud API connectivity |
-| [07-settings-general-speech.png](07-settings-general-speech.png) | Theme, Whisper status, speech-language controls | Settings UI visible at capture time |
-| [08-settings-model-readiness.png](08-settings-model-readiness.png) | Backend, Whisper, Piper, and local model readiness | Runtime status view at capture time |
-| [09-pdf-summary-chat-diagnostic.png](09-pdf-summary-chat-diagnostic.png) | Chat response declining to read `R-1.pdf` | Diagnostic/negative evidence; do not report this as a successful PDF summary test |
-| [10-notepad-summary-output.png](10-notepad-summary-output.png) | `summary.md` text open in Notepad | Visible output only; this image alone does not establish which operation created the file |
+| [home-screen.png](home-screen.png) | VEDA home screen with the workspace sidebar and Local model status | Main application screen |
+| [chart-output.png](chart-output.png) | Bar chart with North 12, South 8, and West 15 | Chart display; the prompt and labels are visible |
+| [workspace-files-sidebar.png](workspace-files-sidebar.png) | Workspace file list and chat list | Cropped sidebar view |
+| [chat-options-menu.png](chat-options-menu.png) | Chat options, model readiness, settings, and export menu | Cropped menu view |
+| [message-composer.png](message-composer.png) | Composer, model selector, Think status, and Local badge | Cropped composer view |
+| [model-vision-controls.png](model-vision-controls.png) | Model picker and Vision toggle state | Cropped model-menu view |
+| [ai-provider-settings.png](ai-provider-settings.png) | Local GGUF and earlier Cloud API settings UI | Captured before OpenAI-compatible provider support; the screenshot does not prove connectivity |
+| [speech-theme-settings.png](speech-theme-settings.png) | Theme, Whisper status, speech-language controls | Settings UI visible at capture time |
+| [model-readiness.png](model-readiness.png) | Backend, Whisper, Piper, and local model readiness | Runtime status view at capture time |
+| [notepad-summary-output.png](notepad-summary-output.png) | `summary.md` text open in Notepad | Visible output only; this image alone does not establish which operation created the file |
+| [workspace-file-read.png](workspace-file-read.png) | Workspace file-read conversation with `hello.py` contents and Notepad visible | UI capture; not independent backend verification |
+| [chat-general-knowledge.png](chat-general-knowledge.png) | Chat response explaining the five Vs of management | General chat UI capture |
+| [chat-data-analytics-explanation.png](chat-data-analytics-explanation.png) | Chat response defining data analytics and its core steps | General chat UI capture |
+| [python-file-creation.png](python-file-creation.png) | Response creating `for.py`, with the file open in Notepad | UI capture; not independent backend verification |
 
-The PDF conversation and Notepad output images should not be combined into a single passing end-to-end claim. Re-run the workflow with a clean sample PDF, capture the actual prompt, successful response with source, and resulting file, then replace or supplement these diagnostic images if the report needs to demonstrate PDF summarisation.
+All captures show visible UI state and should be treated as illustrative evidence, not standalone proof that an operation passed. The real PDF-summary workflow remains unverified; the automated PDF-summary test uses mocked extraction and model responses.

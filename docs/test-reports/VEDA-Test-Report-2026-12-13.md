@@ -32,7 +32,7 @@ The full verbose output is preserved in [unittest-results-2026-12-13.txt](unitte
 | Response safeguards | No invented workspace inventories or unverified file references | Passed |
 | **Total** | **38 automated tests** | **38 passed** |
 
-**PDF test qualification:** `test_ai_can_read_pdf_and_create_summary_in_selected_workspace` replaces the PDF extractor and model response with mocks. It verifies tool orchestration and file output, not extraction of a real PDF. The [diagnostic screenshot](../screenshots/09-pdf-summary-chat-diagnostic.png) records a real conversation where VEDA declined to read `R-1.pdf`; therefore, the end-to-end PDF-summary workflow remains unverified and must not be reported as passing based only on the unit test.
+**PDF test qualification:** `test_ai_can_read_pdf_and_create_summary_in_selected_workspace` replaces the PDF extractor and model response with mocks. It verifies tool orchestration and file output, not extraction of a real PDF. Therefore, the end-to-end PDF-summary workflow remains unverified and must not be reported as passing based only on the unit test.
 
 ## Additional setup checks
 

@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.webmanifest?v=20261213-r35" />
   <link rel="stylesheet" href="./tailwind.css" />
   <link rel="stylesheet" href="./vendor/local-fonts.css" />
-  <script src="./app.js?v=20261213-r38" defer></script>
+  <script src="./app.js?v=20261214-r41" defer></script>
   <link rel="stylesheet" href="./style.css?v=20261213-r39" />
 </head>
 <body class="h-screen w-screen overflow-hidden flex bg-[#111113] text-[#F4F4F6] antialiased selection:bg-[#8B5CF6]/30 selection:text-white">
@@ -70,7 +70,12 @@
       <!-- WORKSPACES TREE SECTION -->
       <div>
         <div class="px-2 mb-1.5 flex items-center justify-between">
-          <span class="text-[11px] font-semibold tracking-wider text-[#6E6E77] uppercase">Workspaces</span>
+          <button id="workspacesSectionToggle" data-action-event="click" data-action="toggleSidebarSection" data-args="%5B%22workspaces%22%5D"
+            aria-expanded="false" aria-controls="workspacesSectionContent" title="Expand workspaces"
+            class="flex items-center gap-1 text-[11px] font-semibold tracking-wider text-[#6E6E77] uppercase cursor-pointer hover:text-[#D4D4D8]">
+            <svg id="workspacesSectionChevron" class="w-3 h-3 transition-transform" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Workspaces</span>
+          </button>
           <button data-action-event="click" data-action="openCreateWorkspaceModal" title="Create new workspace"
             class="p-1 rounded-lg hover:bg-[#222227] text-[#8E8E98] hover:text-white transition cursor-pointer flex items-center gap-1 text-[11px] font-medium">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -80,7 +85,29 @@
         </div>
 
         <!-- Dynamic Workspaces Tree Container -->
-        <div id="workspacesTreeContainer" class="space-y-1.5"></div>
+        <div id="workspacesSectionContent" class="hidden">
+          <div id="workspacesTreeContainer" class="space-y-1.5"></div>
+        </div>
+      </div>
+
+      <!-- SAVED WORKFLOW PLANS -->
+      <div>
+        <div class="px-2 mb-1.5 flex items-center justify-between">
+          <button id="workflowPlansSectionToggle" data-action-event="click" data-action="toggleSidebarSection" data-args="%5B%22workflowPlans%22%5D"
+            aria-expanded="false" aria-controls="workflowPlansSectionContent" title="Expand workflow plans"
+            class="flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold tracking-wider text-[#6E6E77] uppercase cursor-pointer hover:text-[#D4D4D8]">
+            <span>Workflow plans</span>
+          </button>
+          <button data-action-event="click" data-action="openWorkflowPlanEditor" title="Create workflow plan"
+            class="p-1 rounded-lg hover:bg-[#222227] text-[#8E8E98] hover:text-white transition cursor-pointer flex items-center gap-1 text-[11px] font-medium">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path d="M12 5v14M5 12h14" stroke-linecap="round"></path>
+            </svg>
+          </button>
+        </div>
+        <div id="workflowPlansSectionContent" class="hidden">
+          <div id="workflowPlansContainer" class="space-y-1.5"></div>
+        </div>
       </div>
 
       <!-- CATEGORIZED RECENT CHATS -->
@@ -381,6 +408,10 @@
               <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Calculate (125 * 8) + 42 and show the steps briefly.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Calculate</button>
               <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Analyze reports%2Fquarterly.xlsx. Summarize the numeric values with count%2C mean%2C median%2C and standard deviation%2C then chart the results if appropriate.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Analyze a spreadsheet</button>
               <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Create a bar chart from this data (label, value): North, 12; South, 8; West, 15.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Chart data</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Explain%20this%20concept%20in%20plain%20language%2C%20then%20give%20one%20practical%20example%3A%20%5Bconcept%5D%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Explain a concept</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Help%20me%20debug%20this%20error.%20Explain%20likely%20causes%20using%20only%20the%20supplied%20evidence%2C%20then%20suggest%20the%20smallest%20fix%20to%20test.%20Error%20or%20traceback%3A%20%5Bpaste%20here%5D%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Debug an error</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Create%20focused%20tests%20for%20%5Bfeature%5D.%20Cover%20the%20successful%20case%2C%20invalid%20input%2C%20and%20important%20boundaries.%20Do%20not%20edit%20files%20unless%20I%20ask.%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Design focused tests</button>
+              <button data-action-event="click" data-action="insertPromptExample" data-args="%5B%22Summarize%20these%20meeting%20notes%20into%20decisions%2C%20action%20items%20with%20owners%2C%20and%20open%20questions%3A%20%5Bpaste%20notes%5D%22%5D" class="px-2.5 py-1.5 rounded-lg bg-[#222228] hover:bg-[#303039] text-[11px] text-[#D4D4D8] cursor-pointer">Summarize meeting notes</button>
               <p class="basis-full px-1 pt-1 text-[10.5px] leading-relaxed text-[#8E8E98]">For accurate results, select the workspace, give exact file names and destination paths, name the app, and include any text or numbers to use. VEDA reads supported workspace files when needed; image understanding requires a vision model with its projector.</p>
             </div>
           </div>
@@ -419,6 +450,12 @@
                 <span id="thinkToggleLabel">Think Off</span>
               </button>
 
+              <select id="promptSkillSelect" aria-label="Prompt skill for next messages"
+                data-action-event="change" data-action="setSelectedPromptSkill" data-pass="value"
+                title="Apply a local prompt skill to chat messages"
+                class="max-w-36 px-2.5 py-1 rounded-full bg-[#242429] border border-[#34343B] text-[#D4D4D8] text-[11px] outline-none focus:border-[#8B5CF6]">
+                <option value="">No skill</option>
+              </select>
 
               <!-- Active model provider status -->
               <button id="providerStatusPill" data-action-event="click" data-action="openSettingsModal" data-args="%5B%22provider%22%5D" title="No model is running" class="px-3 py-1 rounded-full border text-[12px] font-medium flex items-center gap-1.5 transition cursor-pointer">
@@ -480,7 +517,7 @@
        FLOATING SETTINGS WINDOW (With Left Navigation Sidebar)
        ===================================================================== -->
   <div id="settingsModal" class="fixed inset-0 z-50 hidden pointer-events-none flex items-center justify-center p-3 sm:p-6">
-    <div id="settingsFloatingWindow" class="settings-window-centered pointer-events-auto bg-[#161619] border border-[#2E2E36] w-full max-w-3xl h-[82vh] max-h-[620px] rounded-3xl shadow-[0_24px_70px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
+    <div id="settingsFloatingWindow" class="settings-window-centered pointer-events-auto bg-[#161619] border border-[#2E2E36] w-full max-w-3xl h-[82vh] max-h-[620px] rounded-3xl shadow-[0_16px_48px_rgba(0,0,0,0.42)] flex flex-col overflow-hidden">
       
       <!-- Draggable Window Titlebar -->
       <div id="settingsWindowHeader" class="h-12 px-4 bg-[#1B1B20] border-b border-[#26262D] flex items-center justify-between select-none cursor-grab active:cursor-grabbing shrink-0">
@@ -546,6 +583,24 @@
             class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
             <svg class="w-4 h-4 shrink-0 text-[#10B981]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>FastAPI Server</span>
+          </button>
+
+          <button id="tabMcp" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22mcp%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0 text-[#A78BFA]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.6 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>MCP Integration</span>
+          </button>
+
+          <button id="tabAgentRuns" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22agentRuns%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 8v4l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Agent runs</span>
+          </button>
+
+          <button id="tabPromptSkills" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22promptSkills%22%5D"
+            class="settings-nav-btn px-3 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-[#9A9AA2] hover:text-white hover:bg-[#1E1E24] transition whitespace-nowrap cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4" stroke-linecap="round"/></svg>
+            <span>Prompt skills</span>
           </button>
 
           <button id="tabStorage" data-action-event="click" data-action="switchSettingsTab" data-args="%5B%22storage%22%5D"
@@ -740,7 +795,7 @@
             <div id="settingsPaneProvider" class="space-y-4">
               <div>
                 <h3 class="text-lg font-bold text-white">AI provider settings</h3>
-                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Choose how this workspace generates answers.</p>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Choose the model endpoint used to generate answers.</p>
               </div>
 
               <div id="cardLocalGGUF" data-action-event="click" data-action="selectProviderRadio" data-args="%5B%22local%22%5D" class="p-4 rounded-2xl border-2 border-[#8B5CF6] bg-[#8B5CF6]/10 cursor-pointer transition flex items-center justify-between gap-3">
@@ -768,8 +823,8 @@
                     <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0012 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 000 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg>
                   </div>
                   <div>
-                    <div class="text-[14.5px] font-bold text-white">Cloud API</div>
-                    <div class="text-[12.5px] text-[#9A9AA2]">Use your own API key and a hosted model provider.</div>
+                    <div class="text-[14.5px] font-bold text-white">OpenAI-compatible API</div>
+                    <div class="text-[12.5px] text-[#9A9AA2]">Connect to a hosted provider or a compatible local endpoint.</div>
                   </div>
                 </div>
                 <span class="text-[12px] font-medium text-[#8E8E98] shrink-0">Online</span>
@@ -789,24 +844,23 @@
 
               <div id="cloudFieldsBox" class="hidden space-y-3.5 pt-1">
                 <div>
-                  <label class="block text-[13px] font-semibold text-white mb-1.5">Provider</label>
-                  <select id="cloudProviderSelect" class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white outline-none focus:border-[#8B5CF6]">
-                    <option value="Google Gemini">Google Gemini</option>
-                    <option value="OpenAI Compatible">OpenAI Compatible</option>
-                    <option value="Anthropic Claude">Anthropic Claude</option>
-                    <option value="Local Ollama (:11434)">Local Ollama (:11434)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[13px] font-semibold text-white mb-1.5">API key</label>
-                  <input id="cloudApiKeyInput" type="password" placeholder="Paste your API key"
+                  <label class="block text-[13px] font-semibold text-white mb-1.5" for="cloudBaseUrlInput">API base URL</label>
+                  <input id="cloudBaseUrlInput" type="url" value="https://api.openai.com/v1" placeholder="https://api.openai.com/v1"
                     class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white placeholder-[#6E6E77] outline-none focus:border-[#8B5CF6]" />
                 </div>
                 <div>
-                  <label class="block text-[13px] font-semibold text-white mb-1.5">Model ID</label>
-                  <input id="cloudModelIdInput" type="text" placeholder="e.g. gemini-2.5-flash"
+                  <label class="block text-[13px] font-semibold text-white mb-1.5" for="cloudApiKeyInput">API key</label>
+                  <input id="cloudApiKeyInput" type="password" autocomplete="new-password" placeholder="Enter key (blank keeps the current key)"
                     class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white placeholder-[#6E6E77] outline-none focus:border-[#8B5CF6]" />
                 </div>
+                <div>
+                  <label class="block text-[13px] font-semibold text-white mb-1.5" for="cloudModelIdInput">Model ID</label>
+                  <input id="cloudModelIdInput" type="text" value="gpt-4o-mini" placeholder="e.g. gpt-4o-mini"
+                    class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white placeholder-[#6E6E77] outline-none focus:border-[#8B5CF6]" />
+                </div>
+                <p id="cloudProviderStatus" class="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-[12px] leading-relaxed text-amber-100/80">
+                  When selected, prompts, attachments, and retrieved workspace excerpts are sent to this endpoint. Use HTTPS for remote providers. The API key stays in VEDA's memory and must be entered again after restarting VEDA.
+                </p>
               </div>
             </div>
 
@@ -818,7 +872,7 @@
               </div>
               <div>
                 <label class="block text-[13px] font-semibold text-white mb-1.5">VEDA System Prompt</label>
-                <textarea id="systemPromptInput" rows="3" data-action-event="input" data-action="saveSystemPrompt" data-pass="value" class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl p-3 text-[13px] text-[#E4E4E7] outline-none focus:border-[#8B5CF6]">You are VEDA AI, a private local assistant. Answer the user's request directly, accurately, and concisely. Use practical steps when useful. Use Markdown and language-labeled code blocks when useful. Never invent files or paths, list files unless asked, or append a generic invitation. For greetings, give a brief greeting; for identity questions, answer in one short sentence.</textarea>
+                <textarea id="systemPromptInput" rows="3" data-action-event="input" data-action="saveSystemPrompt" data-pass="value" class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl p-3 text-[13px] text-[#E4E4E7] outline-none focus:border-[#8B5CF6]">You are VEDA AI, an assistant. Answer the user's request directly, accurately, and concisely. Use practical steps when useful. Use Markdown and language-labeled code blocks when useful. Never invent files or paths, list files unless asked, or append a generic invitation. For greetings, give a brief greeting; for identity questions, answer in one short sentence.</textarea>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div class="bg-[#131316] border border-[#2A2A30] rounded-xl p-3.5">
@@ -870,6 +924,96 @@ POST /api/audio/speak       (JSON: { "text": "Hello" })</pre>
               </div>
             </div>
 
+            <div id="settingsPaneMcp" class="hidden space-y-4">
+              <div>
+                <h3 class="text-lg font-bold text-white">Model Context Protocol (MCP)</h3>
+                <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Connect a trusted external MCP host to VEDA's read-only workspace tools.</p>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-[#201B2B] border border-[#8B5CF6]/30 text-[12.5px] text-[#DDD6FE]">
+                MCP hosts launch this stdio server and manage their own connections. Start VEDA first; this screen shows setup details but does not claim that a host is connected.
+              </div>
+              <div class="bg-[#131316] border border-[#282830] rounded-2xl p-4 space-y-3">
+                <div>
+                  <h4 class="text-[13px] font-semibold text-white">External host configuration entries</h4>
+                  <p class="mt-1 text-[11.5px] text-[#9A9AA2]">Entries are saved on this device and included in copied JSON only. VEDA will not launch or connect to these servers. Avoid putting secrets in command arguments.</p>
+                </div>
+                <div id="mcpServerEntriesList" class="space-y-2" aria-live="polite"></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label class="text-[11.5px] text-[#A1A1AA]">
+                    Server name
+                    <input id="mcpEntryName" type="text" maxlength="64" autocomplete="off" placeholder="filesystem"
+                      class="mt-1 w-full bg-[#0F0F12] border border-[#2E2E35] rounded-lg px-2.5 py-2 text-[12px] text-white outline-none focus:border-[#8B5CF6]" />
+                  </label>
+                  <label class="text-[11.5px] text-[#A1A1AA]">
+                    Command
+                    <input id="mcpEntryCommand" type="text" maxlength="500" autocomplete="off" placeholder="npx"
+                      class="mt-1 w-full bg-[#0F0F12] border border-[#2E2E35] rounded-lg px-2.5 py-2 text-[12px] text-white outline-none focus:border-[#8B5CF6]" />
+                  </label>
+                  <label class="text-[11.5px] text-[#A1A1AA]">
+                    Arguments (JSON string array)
+                    <input id="mcpEntryArgs" type="text" maxlength="2000" autocomplete="off" placeholder='["--example"]'
+                      class="mt-1 w-full bg-[#0F0F12] border border-[#2E2E35] rounded-lg px-2.5 py-2 text-[12px] text-white outline-none focus:border-[#8B5CF6]" />
+                  </label>
+                  <label class="text-[11.5px] text-[#A1A1AA]">
+                    Working directory (optional)
+                    <input id="mcpEntryCwd" type="text" maxlength="1000" autocomplete="off" placeholder="C:\Projects\my-workspace"
+                      class="mt-1 w-full bg-[#0F0F12] border border-[#2E2E35] rounded-lg px-2.5 py-2 text-[12px] text-white outline-none focus:border-[#8B5CF6]" />
+                  </label>
+                </div>
+                <div class="flex justify-end">
+                  <button type="button" data-action-event="click" data-action="addMcpServerEntry"
+                    class="px-3.5 py-2 rounded-xl bg-[#8B5CF6] hover:bg-[#7C3AED] text-white text-[12px] font-semibold cursor-pointer">
+                    Add server entry
+                  </button>
+                </div>
+              </div>
+              <div class="bg-[#111114] border border-[#28282F] rounded-2xl overflow-hidden">
+                <div class="px-3.5 py-2 bg-[#1A1A1F] border-b border-[#26262C] flex items-center justify-between text-[12px] text-[#9A9AA2]">
+                  <span class="font-mono">VS Code MCP configuration</span>
+                  <button data-action-event="click" data-action="copyMcpConfiguration" class="text-[#A78BFA] hover:underline cursor-pointer">Copy configuration</button>
+                </div>
+                <pre id="mcpConfigCode" class="p-3.5 text-[11.5px] font-mono text-[#D4D4D8] overflow-x-auto leading-relaxed">Loading configuration…</pre>
+              </div>
+              <div class="bg-[#131316] border border-[#282830] rounded-2xl p-4 space-y-2 text-[12.5px]">
+                <div class="font-semibold text-white">Available read-only tools</div>
+                <ul class="list-disc list-inside text-[#A1A1AA] space-y-1">
+                  <li><code>list_workspaces</code> — list VEDA workspace names and IDs.</li>
+                  <li><code>search_workspace</code> — search an existing workspace RAG index.</li>
+                  <li><code>read_workspace_file</code> — read UTF-8 files within a workspace.</li>
+                </ul>
+                <p class="text-[#8E8E98]">VEDA's own MCP server exposes read-only workspace tools. Other configured servers keep their own capabilities and are started only by the external host. Workspace content is shared with the host you connect.</p>
+              </div>
+              <p id="mcpConfigStatus" class="text-[11.5px] text-[#8E8E98]" role="status">Loading MCP setup details…</p>
+            </div>
+
+            <div id="settingsPaneAgentRuns" class="hidden space-y-4">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <h3 class="text-lg font-bold text-white">Agent run history</h3>
+                  <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Review saved plans and results. Agent actions still require your approval.</p>
+                </div>
+                <button data-action-event="click" data-action="openAgentPlanner" title="Plan a task with VEDA" aria-label="Plan a task with VEDA"
+                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#393345] text-[#C4B5FD] hover:bg-[#302744] cursor-pointer">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <div id="agentRunsContainer" class="space-y-1.5"></div>
+            </div>
+
+            <div id="settingsPanePromptSkills" class="hidden space-y-4">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <h3 class="text-lg font-bold text-white">Prompt skills</h3>
+                  <p class="text-[12.5px] text-[#9A9AA2] mt-0.5">Manage reusable local instructions. Select a skill in the chat composer to use it.</p>
+                </div>
+                <button data-action-event="click" data-action="openPromptSkillEditor" title="Create prompt skill" aria-label="Create prompt skill"
+                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#393345] text-[#C4B5FD] hover:bg-[#302744] cursor-pointer">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <div id="promptSkillsContainer" class="space-y-1.5"></div>
+            </div>
+
             <!-- PANE 4: WORKSPACES & STORAGE -->
             <div id="settingsPaneStorage" class="hidden space-y-4">
               <div>
@@ -919,11 +1063,112 @@ POST /api/audio/speak       (JSON: { "text": "Hello" })</pre>
             <button data-action-event="click" data-action="closeModal" data-args="%5B%22settingsModal%22%5D" class="px-4 py-2 rounded-xl bg-[#222227] hover:bg-[#2C2C33] text-[13px] font-semibold text-white transition cursor-pointer">
               Cancel
             </button>
-            <button data-action-event="click" data-action="saveProviderSettings" class="px-5 py-2 rounded-xl bg-[#A78BFA] hover:bg-[#9061F9] text-[#111113] text-[13px] font-bold transition cursor-pointer">
+            <button id="saveProviderSettingsButton" data-action-event="click" data-action="saveProviderSettings" class="px-5 py-2 rounded-xl bg-[#A78BFA] hover:bg-[#9061F9] text-[#111113] text-[13px] font-bold transition cursor-pointer">
               Save settings
             </button>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL: SAVED WORKFLOW PLAN
+       ===================================================================== -->
+  <div id="workflowPlanModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-[#18181C] border border-[#2A2A2E] w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="workflowPlanModalTitle" class="text-lg font-bold text-white">Create Workflow Plan</h3>
+        <button data-action-event="click" data-action="closeModal" data-args="%5B%22workflowPlanModal%22%5D" class="text-[#8E8E98] hover:text-white cursor-pointer">&times;</button>
+      </div>
+      <div>
+        <label for="workflowPlanName" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Plan name</label>
+        <input id="workflowPlanName" type="text" maxlength="80" placeholder="e.g. Create project notes"
+          class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white outline-none focus:border-[#8B5CF6]" />
+      </div>
+      <div>
+        <label for="workflowPlanDescription" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Description (optional)</label>
+        <input id="workflowPlanDescription" type="text" maxlength="500" placeholder="Purpose of this plan"
+          class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white outline-none focus:border-[#8B5CF6]" />
+      </div>
+      <div>
+        <label for="workflowPlanTasks" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Ordered task list (JSON)</label>
+        <textarea id="workflowPlanTasks" rows="9" spellcheck="false"
+          class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[12px] font-mono text-[#D4D4D8] outline-none focus:border-[#8B5CF6]"></textarea>
+        <p class="mt-1 text-[11px] text-[#7C7C85]">Maximum 10 allowlisted tasks. File paths stay inside the selected workspace. Running a plan can change files or open approved desktop apps; VEDA asks before each run.</p>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button data-action-event="click" data-action="closeModal" data-args="%5B%22workflowPlanModal%22%5D" class="px-4 py-2 rounded-xl bg-[#222227] text-white text-[13px] font-semibold cursor-pointer">Cancel</button>
+        <button data-action-event="click" data-action="saveWorkflowPlan" class="px-4 py-2 rounded-xl bg-[#A78BFA] text-[#111113] text-[13px] font-bold cursor-pointer">Save plan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL: BOUNDED PLAN AND APPROVAL
+       ===================================================================== -->
+  <div id="agentPlannerModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-[#18181C] border border-[#2A2A2E] w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-white">Plan a task with VEDA</h3>
+        <button data-action-event="click" data-action="closeModal" data-args="%5B%22agentPlannerModal%22%5D" class="text-[#8E8E98] hover:text-white cursor-pointer">&times;</button>
+      </div>
+      <div id="agentPlanForm" class="space-y-3">
+        <div>
+          <label for="agentTaskInput" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">What should VEDA do?</label>
+          <textarea id="agentTaskInput" rows="3" maxlength="4000" placeholder="Describe one task and its expected result."
+            class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13px] text-white outline-none focus:border-[#8B5CF6]"></textarea>
+        </div>
+        <div>
+          <label for="agentWorkspaceSelect" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Workspace (if needed)</label>
+          <select id="agentWorkspaceSelect" class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13px] text-white outline-none focus:border-[#8B5CF6]">
+            <option value="">No workspace</option>
+          </select>
+        </div>
+        <p class="text-[11px] leading-relaxed text-[#8E8E98]">VEDA proposes at most six allowlisted steps. Review the complete plan before approving; nothing runs during planning. There are no automatic retries or replanning. The configured AI provider receives your task description.</p>
+        <button data-action-event="click" data-action="planAgentRun" class="px-4 py-2 rounded-xl bg-[#A78BFA] text-[#111113] text-[13px] font-bold cursor-pointer">Create plan</button>
+      </div>
+      <div id="agentPlanPreview" class="hidden space-y-3">
+        <p id="agentPlanSummary" class="text-[12px] text-[#D4D4D8]"></p>
+        <p id="agentPlanStatus" class="text-[11px] text-[#A78BFA]"></p>
+        <div id="agentPlanSteps" class="space-y-2 max-h-[42vh] overflow-y-auto"></div>
+        <p id="agentRunResult" class="text-[12px] text-[#D4D4D8]"></p>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="agentCancelPlanButton" data-action-event="click" data-action="cancelAgentRun" class="px-4 py-2 rounded-xl bg-[#222227] text-white text-[13px] font-semibold cursor-pointer">Cancel plan</button>
+          <button id="agentApprovePlanButton" data-action-event="click" data-action="approveAgentRun" class="px-4 py-2 rounded-xl bg-[#A78BFA] text-[#111113] text-[13px] font-bold cursor-pointer">Approve and run</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL: LOCAL PROMPT SKILL
+       ===================================================================== -->
+  <div id="promptSkillModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-[#18181C] border border-[#2A2A2E] w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="promptSkillModalTitle" class="text-lg font-bold text-white">Create Prompt Skill</h3>
+        <button data-action-event="click" data-action="closeModal" data-args="%5B%22promptSkillModal%22%5D" class="text-[#8E8E98] hover:text-white cursor-pointer">&times;</button>
+      </div>
+      <div>
+        <label for="promptSkillName" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Skill name</label>
+        <input id="promptSkillName" type="text" maxlength="80" placeholder="e.g. Explain code clearly"
+          class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white outline-none focus:border-[#8B5CF6]" />
+      </div>
+      <div>
+        <label for="promptSkillDescription" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Description (optional)</label>
+        <input id="promptSkillDescription" type="text" maxlength="300" placeholder="When should this skill be used?"
+          class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[13.5px] text-white outline-none focus:border-[#8B5CF6]" />
+      </div>
+      <div>
+        <label for="promptSkillInstructions" class="block text-[12.5px] font-semibold text-[#D4D4D8] mb-1">Instructions</label>
+        <textarea id="promptSkillInstructions" rows="8" maxlength="6000" placeholder="Write plain-language guidance for VEDA to follow when you select this skill."
+          class="w-full bg-[#131316] border border-[#2E2E35] rounded-xl px-3.5 py-2.5 text-[12px] font-mono text-[#D4D4D8] outline-none focus:border-[#8B5CF6]"></textarea>
+        <p class="mt-1 text-[11px] text-[#7C7C85]">Text instructions only; skill content is never executed as code. Skills cannot grant tools or override VEDA's safety and privacy restrictions.</p>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button data-action-event="click" data-action="closeModal" data-args="%5B%22promptSkillModal%22%5D" class="px-4 py-2 rounded-xl bg-[#222227] text-white text-[13px] font-semibold cursor-pointer">Cancel</button>
+        <button data-action-event="click" data-action="savePromptSkill" class="px-4 py-2 rounded-xl bg-[#A78BFA] text-[#111113] text-[13px] font-bold cursor-pointer">Save skill</button>
       </div>
     </div>
   </div>

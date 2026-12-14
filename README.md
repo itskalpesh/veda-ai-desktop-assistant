@@ -26,7 +26,7 @@ VEDA runs a FastAPI backend and a local GGUF model on your Windows computer. Wor
 ## Screenshots
 
 <div align="center">
-  <img src="docs/screenshots/00-home-screen.png" alt="VEDA AI home screen with workspace sidebar and chat composer" width="820">
+  <img src="docs/screenshots/home-screen.png" alt="VEDA AI home screen with workspace sidebar and chat composer" width="820">
   <br>
   <em>VEDA home screen — workspace navigation, chat composer, and local model status.</em>
 </div>
@@ -36,35 +36,50 @@ VEDA runs a FastAPI backend and a local GGUF model on your Windows computer. Wor
 
 | Workspace files | Chart output |
 |---|---|
-| <img src="docs/screenshots/02-workspace-files-sidebar.png" alt="Workspace files and chats in the sidebar" width="420"> | <img src="docs/screenshots/01-chart-output.png" alt="Bar chart generated from supplied values" width="420"> |
+| <img src="docs/screenshots/workspace-files-sidebar.png" alt="Workspace files and chats in the sidebar" width="420"> | <img src="docs/screenshots/chart-output.png" alt="Bar chart generated from supplied values" width="420"> |
 
 | Chat composer | Model and Vision controls |
 |---|---|
-| <img src="docs/screenshots/04-message-composer.png" alt="Chat composer and model status controls" width="420"> | <img src="docs/screenshots/05-model-switcher-vision.png" alt="Model picker with Vision toggle" width="420"> |
+| <img src="docs/screenshots/message-composer.png" alt="Chat composer and model status controls" width="420"> | <img src="docs/screenshots/model-vision-controls.png" alt="Model picker with Vision toggle" width="420"> |
 
 | AI provider settings | Speech and theme settings |
 |---|---|
-| <img src="docs/screenshots/06-settings-ai-provider.png" alt="AI provider settings" width="420"> | <img src="docs/screenshots/07-settings-general-speech.png" alt="Theme and speech settings" width="420"> |
+| <img src="docs/screenshots/ai-provider-settings.png" alt="AI provider settings" width="420"> | <img src="docs/screenshots/speech-theme-settings.png" alt="Theme and speech settings" width="420"> |
 
 | Model readiness | Notepad output |
 |---|---|
-| <img src="docs/screenshots/08-settings-model-readiness.png" alt="Local model and speech component readiness" width="420"> | <img src="docs/screenshots/10-notepad-summary-output.png" alt="Example summary open in Notepad" width="420"> |
+| <img src="docs/screenshots/model-readiness.png" alt="Local model and speech component readiness" width="420"> | <img src="docs/screenshots/notepad-summary-output.png" alt="Example summary open in Notepad" width="420"> |
 
-> **Evidence note:** The PDF conversation capture shows VEDA refusing to read R-1.pdf; it is diagnostic evidence, not a successful PDF-summary demonstration. The Notepad capture alone does not prove how that file was created. See the [screenshot evidence index](docs/screenshots/README.md).
+| Workspace file read | General knowledge answer |
+|---|---|
+| <img src="docs/screenshots/workspace-file-read.png" alt="Workspace file read with contents shown in chat and Notepad" width="420"> | <img src="docs/screenshots/chat-general-knowledge.png" alt="Chat answer explaining the five Vs of management" width="420"> |
+
+| Data analytics explanation | Python file creation |
+|---|---|
+| <img src="docs/screenshots/chat-data-analytics-explanation.png" alt="Chat answer defining data analytics" width="420"> | <img src="docs/screenshots/python-file-creation.png" alt="Python file creation response and file open in Notepad" width="420"> |
+
+> **Evidence note:** Screenshots document visible UI state, not independent proof that a backend operation passed. The Notepad summary capture alone does not establish how the file was created, and the real PDF-summary workflow remains unverified; see the [test report](docs/test-reports/VEDA-Test-Report-2026-12-13.md) and [screenshot evidence index](docs/screenshots/README.md).
 
 </details>
 
 ## Features
 
 - **Local AI chat:** Run a GGUF model with the bundled llama.cpp server. VEDA remembers the selected model and can load it when the app starts.
+- **OpenAI-compatible models:** Optionally connect a hosted provider or compatible local endpoint with a base URL, model ID, and API key. Local GGUF remains the default. The API key is held in backend memory only and must be entered again after restarting VEDA.
 - **Workspace-aware help:** Select a folder and VEDA scans its files. Relevant excerpts are retrieved for workspace questions; general questions go directly to the model.
 - **Workspace file operations:** Ask VEDA to create, read, write, append, edit, copy, move, search, or delete files in the selected workspace.
 - **Document support:** Extract text from supported PDF, DOCX, XLSX, Markdown, text, and code files. JPG/PNG files can be searched by metadata; image understanding needs a compatible model and projector.
 - **Charts and analysis:** Request charts, arithmetic, and descriptive statistics from values you provide or workspace data.
 - **Desktop workflows:** Open approved apps and folders, including Notepad, VS Code, Office apps, Chrome, and Edge when installed. Quick Settings actions report when Windows requires manual confirmation.
-- **Voice:** Transcribe microphone input and read responses aloud with local Whisper and Piper assets in English, Hindi, and Marathi.
+- **Reusable workflow plans:** Save, edit, and run up to 10 ordered allowlisted tasks. Plans are stored locally; file operations are confined to the selected workspace, and VEDA confirms before a plan runs.
+- **Local prompt skills:** Create plain-language instruction sets and explicitly select one for chat. Skills are stored locally, included in data exports, and never execute code or start autonomous workflows.
+- **Bounded task planner:** Ask VEDA to propose up to six allowlisted steps, inspect the complete preview, and explicitly approve before execution. There are no automatic retries or replanning. Local run history keeps bounded summaries; pending task content is discarded after completion or cancellation.
+- **Starter library:** Seeds ten editable skills for code, documents, study, data, writing, testing, milestones, and releases, plus seven create-only workspace templates. Starter-pack upgrades preserve existing edits and deletions.
+- **Read-only MCP server:** The Settings → MCP Integration panel shows a copyable host configuration and the three available tools. MCP hosts can list VEDA workspaces, search their existing RAG index, and read workspace text files; the server exposes no file-write, shell, or desktop-action tools.
+- **Voice:** Transcribe microphone input and read responses aloud with local Whisper and Piper assets in English, Hindi, and Marathi. If the browser blocks microphone access, allow it for the local VEDA site and retry.
 - **Offline-ready interface:** Frontend styles, fonts, and icons are bundled locally. After setup assets are downloaded, the GUI can load without a network connection.
 - **Chat controls:** Copy, edit and resend, delete, and export conversations as Markdown. Resize the window with standard Windows controls; the layout adapts to narrow widths.
+- **Local data export:** Export workspaces, conversations, reusable workflows, prompt skills, and agent run summaries as JSON.
 
 ## Installation
 
@@ -114,7 +129,7 @@ Run the automated suite from the project folder:
 
 <pre><code>.\.venv\Scripts\python.exe -m unittest discover -s test -v</code></pre>
 
-The recorded run completed **38 automated tests: 38 passed, 0 failed**. This does not replace manual GUI acceptance testing. Real-PDF summarisation, clean installation on another computer, speech acceptance, and end-to-end workspace workflows still need manual verification. See the [test report](docs/test-reports/VEDA-Test-Report-2026-12-13.md) for scope and limitations.
+The current automated run completed **64 tests: 64 passed, 0 failed**. A live local-model response and a Piper-to-Whisper generated-speech smoke test also passed. Provider and planner model requests are covered with mocked responses; physical microphone quality, a live third-party provider, clean installation on another computer, and full end-to-end acceptance on other computers still need manual verification. The dated [test report](docs/test-reports/VEDA-Test-Report-2026-12-13.md) records its earlier 38-test run and scope.
 
 ## Documentation
 
@@ -139,16 +154,38 @@ docs/                Project report, test reports, and screenshot evidence</code
 ### API overview
 
 - **Health/bootstrap:** `GET /api/health`, `GET /api/bootstrap`
+- **Provider settings:** `GET /api/provider`, `PUT /api/provider`
+- **Workflow plans:** `GET/POST /api/plans`, `PUT/DELETE /api/plans/{id}`, `POST /api/plans/{id}/run`
+- **Prompt skills:** `GET/POST /api/skills`, `PUT/DELETE /api/skills/{id}`
+- **Agent runs:** `GET /api/agent-runs`, `POST /api/agent-runs/plan`, `POST /api/agent-runs/{id}/approve`, `POST /api/agent-runs/{id}/cancel`, `DELETE /api/agent-runs/{id}`
 - **Chat:** `POST /api/chat`, OpenAI-compatible `POST /v1/chat/completions`
 - **Workspaces:** `GET/POST/DELETE /api/workspaces`
 - **Files:** `/api/workspaces/{id}/browse`, `/api/workspaces/{id}/file-operation`
 - **Models:** `GET /api/models`, `POST /api/runtime/start`, `POST /api/runtime/stop`
+- **MCP host setup:** `GET /api/mcp/config`
 - **Retrieval:** `/api/rag/index/{workspace_id}`, `/api/rag/search`
 - **Speech:** `POST /api/audio/transcribe`, `POST /api/audio/speak`
 
+### Connect an MCP host
+
+The read-only MCP server uses stdio and calls VEDA's local API at `127.0.0.1:8000`. Start VEDA first, then use Settings → MCP Integration to copy a VS Code host entry with the current virtual-environment Python and project directory. A typical `.vscode/mcp.json` entry looks like this:
+
+<pre><code>{
+  "servers": {
+    "veda": {
+      "type": "stdio",
+      "command": "C:\\path\\to\\veda-ai-desktop-assistant\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "C:\\path\\to\\veda-ai-desktop-assistant"
+    }
+  }
+}</code></pre>
+
+The MCP tools are `list_workspaces`, `search_workspace`, and `read_workspace_file`. File reads accept only paths inside the selected workspace. The MCP host starts and manages its own connection; VEDA's GUI provides configuration but does not report a host as connected. Workspace names and file contents are available to the connected MCP host and may be sent onward by that host to its model provider; connect only hosts you trust. No write, shell, or desktop-control tools are exposed.
+
 ## Privacy and limitations
 
-VEDA binds its backend to 127.0.0.1 and sends local-provider inference to the local llama.cpp server. Workspace files remain in the chosen folders; VEDA's data/ directory stores application state, not user-requested output files. If you configure a cloud provider, requests sent through that provider are subject to its service and privacy terms.
+VEDA binds its backend to 127.0.0.1. Local-provider inference goes to the local llama.cpp server. If you opt into an OpenAI-compatible provider, prompts, attachments, and retrieved workspace excerpts are sent to the configured endpoint and subject to its service and privacy terms; remote endpoints must use HTTPS. The API key is held in backend memory, not persisted, and needs to be re-entered after a restart. MCP clients can read workspace names, indexed excerpts, and UTF-8 file contents; their host may send that data to its configured model provider. Workspace files remain in the chosen folders; VEDA's data/ directory stores application state, not user-requested output files.
 
 Scanned PDFs need OCR, which is not included. Image understanding needs a compatible vision model and projector. Model speed and capacity depend on the computer's hardware. Windows settings may require user confirmation. Read [third-party notices](frontend/vendor/THIRD_PARTY_NOTICES.md) for frontend asset licenses.
 

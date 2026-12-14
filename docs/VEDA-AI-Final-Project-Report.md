@@ -40,7 +40,7 @@ VEDA AI is a Windows-oriented desktop assistant that combines a local web interf
 
 The backend stores workspaces and chat data in SQLite. File content remains in the selected workspace; VEDA's project data directory is used for application state rather than as a destination for user-requested files. Local model inference is provided through llama.cpp's `llama-server` and GGUF model files. English, Hindi, and Marathi speech features use local Whisper and Piper assets. The frontend is served from local project assets and is designed to open without relying on an external website.
 
-The repository's automated test suite contains 38 workspace and application tests. On the project environment used for this review, all 38 tests passed. Dependency consistency and PowerShell script syntax checks also passed. No performance benchmark or full manual GUI acceptance run is claimed in this report. The application is intended for local single-user use; model quality, supported file extraction, hardware capacity, and Windows-specific operations remain practical limitations.
+The latest recorded automated test run on 14 December 2026 completed 61 workspace and application tests, all passing. A separate dated report records the earlier 38-test baseline from 13 December 2026. Dependency consistency and PowerShell script syntax checks also passed during related verification. No performance benchmark or full manual GUI acceptance run is claimed in this report. The application is intended for local single-user use; model quality, supported file extraction, hardware capacity, and Windows-specific operations remain practical limitations.
 
 **Keywords:** local AI, desktop assistant, FastAPI, SQLite, RAG, GGUF, llama.cpp, workspace automation, Windows, Whisper, Piper.
 
@@ -63,17 +63,20 @@ The repository's automated test suite contains 38 workspace and application test
 3. Workspace file operation flow
 4. Database entity relationships
 5. Chat and retrieval flow
-6. VEDA home screen ([captured UI](screenshots/00-home-screen.png))
-7. Workspace file list ([captured UI](screenshots/02-workspace-files-sidebar.png))
-8. Chart output ([captured UI](screenshots/01-chart-output.png))
-9. Chat options menu ([captured UI](screenshots/03-chat-options-menu.png))
-10. Message composer ([captured UI](screenshots/04-message-composer.png))
-11. Model and vision controls ([captured UI](screenshots/05-model-switcher-vision.png))
-12. Provider settings ([captured UI](screenshots/06-settings-ai-provider.png))
-13. General speech settings ([captured UI](screenshots/07-settings-general-speech.png))
-14. Model readiness ([captured UI](screenshots/08-settings-model-readiness.png))
-15. PDF summary refusal diagnostic ([captured UI](screenshots/09-pdf-summary-chat-diagnostic.png))
-16. Notepad summary output ([captured UI](screenshots/10-notepad-summary-output.png))
+6. VEDA home screen ([captured UI](screenshots/home-screen.png))
+7. Workspace file list ([captured UI](screenshots/workspace-files-sidebar.png))
+8. Chart output ([captured UI](screenshots/chart-output.png))
+9. Chat options menu ([captured UI](screenshots/chat-options-menu.png))
+10. Message composer ([captured UI](screenshots/message-composer.png))
+11. Model and vision controls ([captured UI](screenshots/model-vision-controls.png))
+12. Provider settings ([captured UI](screenshots/ai-provider-settings.png))
+13. General speech settings ([captured UI](screenshots/speech-theme-settings.png))
+14. Model readiness ([captured UI](screenshots/model-readiness.png))
+15. Notepad summary output ([captured UI](screenshots/notepad-summary-output.png))
+16. Workspace file read ([captured UI](screenshots/workspace-file-read.png))
+17. General knowledge chat ([captured UI](screenshots/chat-general-knowledge.png))
+18. Data analytics explanation ([captured UI](screenshots/chat-data-analytics-explanation.png))
+19. Python file creation ([captured UI](screenshots/python-file-creation.png))
 
 ## List of tables
 
@@ -106,7 +109,7 @@ The repository's automated test suite contains 38 workspace and application test
 
 Large language models can answer questions and assist with writing and coding, but a general chat interface does not automatically know which local project files a user means or how to safely operate on a chosen folder. A desktop assistant also needs a practical way to manage conversation history, access local inference, and present tools without requiring the user to switch between unrelated applications.
 
-VEDA AI addresses this problem with a local-first desktop interface. A user chooses a folder as a workspace. VEDA scans the folder, makes its file list available to the interface, and can build a local full-text index when project retrieval is needed. The assistant can use the local model's general knowledge for ordinary questions and invoke file, calculation, chart, or desktop tools when a request calls for those operations.
+VEDA AI addresses this problem with a local-first desktop interface. A user chooses a folder as a workspace. VEDA scans the folder, makes its file list available to the interface, and can build a local full-text index when project retrieval is needed. The assistant can use a local GGUF model by default, or an explicitly configured OpenAI-compatible endpoint, and invoke file, calculation, chart, or desktop tools when a request calls for those operations.
 
 ## 1.2 Problem statement
 
@@ -140,7 +143,7 @@ Users can create and select workspaces, browse files, attach supported files, se
 
 ## 1.6 Limitations of scope
 
-VEDA is not a general-purpose operating-system agent. Desktop actions are constrained to supported operations and an application allowlist. Quick Settings may require the user to confirm a Windows setting. The project currently uses local inference; its settings interface does not establish a connected cloud model service. Scanned PDFs are not OCR-processed. Workspace images can be discovered and searched by metadata, but understanding their contents requires a compatible vision model and projector. The application has no multi-user account system, remote synchronization, or encryption layer for its local database.
+VEDA is not a general-purpose operating-system agent. Desktop actions are constrained to supported operations and an application allowlist. Quick Settings may require the user to confirm a Windows setting. OpenAI-compatible inference is opt-in; prompts, attachments, and retrieved workspace excerpts are sent to the configured endpoint. API keys remain in backend memory and must be re-entered after restart. Scanned PDFs are not OCR-processed. Workspace images can be discovered and searched by metadata; visual understanding requires a compatible vision model/projector in local mode or a vision-capable configured API model. The application has no multi-user account system, remote synchronization, or encryption layer for its local database.
 
 ## 1.7 Development approach
 
@@ -357,11 +360,11 @@ sequenceDiagram
 2. The frontend sends the prompt, conversation identifier, workspace identifier, settings, and attachments to `/api/chat`.
 3. The backend validates the workspace and attachments, loads a bounded amount of conversation history, and selects relevant tool schemas from the intent router.
 4. If a workspace is selected and the prompt concerns its files, VEDA indexes the workspace when needed and retrieves relevant chunks from SQLite FTS5.
-5. The local model responds directly or requests one of the provided tools. File operations are checked against the selected workspace; workflow steps run in order.
+5. The selected model provider responds directly or requests one of the provided tools. File operations are checked against the selected workspace; workflow steps run in order.
 6. The backend stores chat messages for non-temporary conversations and returns the answer with any tool results and source information.
 7. The frontend formats the response as Markdown and presents available copy, edit, resend, delete, export, and read-aloud actions.
 
-The backend limits retrieved context and conversation history. If the local model server reports a context-size overflow, the chat route retries with compacted history rather than immediately failing.
+The backend limits retrieved context and conversation history. If the local model server reports a context-size overflow, the chat route retries with compacted history rather than immediately failing. The provider API key is never written to VEDA settings or browser storage; users re-enter it after restarting the backend.
 
 ## 3.3 Workspace and file-operation design
 
@@ -400,49 +403,61 @@ The frontend is built with HTML, JavaScript, a locally bundled Tailwind styleshe
 
 The following screenshots were supplied from the VEDA Windows application. They document the visible interface at capture time. Cropped control screenshots show individual UI elements; they are not substitutes for full-workflow test evidence.
 
-![Figure 4. VEDA home screen with workspace sidebar and local model status](screenshots/00-home-screen.png)
+![Figure 4. VEDA home screen with workspace sidebar and local model status](screenshots/home-screen.png)
 
 *Figure 6. Home screen, selected workspace, and Local model status.*
 
-![Figure 5. Workspace file list](screenshots/02-workspace-files-sidebar.png)
+![Figure 5. Workspace file list](screenshots/workspace-files-sidebar.png)
 
 *Figure 7. Workspace sidebar showing files and chat history.*
 
-![Figure 6. Chart output from the supplied North, South, and West values](screenshots/01-chart-output.png)
+![Figure 6. Chart output from the supplied North, South, and West values](screenshots/chart-output.png)
 
 *Figure 8. Bar chart output showing the supplied values North 12, South 8, and West 15.*
 
-![Figure 7. Chat options menu](screenshots/03-chat-options-menu.png)
+![Figure 7. Chat options menu](screenshots/chat-options-menu.png)
 
 *Figure 9. Chat options menu with settings and export actions.*
 
-![Figure 8. Message composer controls](screenshots/04-message-composer.png)
+![Figure 8. Message composer controls](screenshots/message-composer.png)
 
 *Figure 10. Message composer with model selection, Think mode, and local status.*
 
-![Figure 9. Model switcher with Vision control](screenshots/05-model-switcher-vision.png)
+![Figure 9. Model switcher with Vision control](screenshots/model-vision-controls.png)
 
 *Figure 11. Model switcher and Vision toggle.*
 
-![Figure 10. AI provider settings](screenshots/06-settings-ai-provider.png)
+![Figure 10. AI provider settings](screenshots/ai-provider-settings.png)
 
 *Figure 12. Provider settings screen. The Cloud API option shown here is a settings view and does not establish a working cloud connection.*
 
-![Figure 11. General settings with speech-language controls](screenshots/07-settings-general-speech.png)
+![Figure 11. General settings with speech-language controls](screenshots/speech-theme-settings.png)
 
 *Figure 13. General preferences, Whisper readiness, and speech-language selection.*
 
-![Figure 12. Model readiness panel](screenshots/08-settings-model-readiness.png)
+![Figure 12. Model readiness panel](screenshots/model-readiness.png)
 
 *Figure 14. Backend, speech, and local model readiness as displayed at capture time.*
 
-![Diagnostic screenshot of a PDF summary refusal](screenshots/09-pdf-summary-chat-diagnostic.png)
+![Figure 15. Notepad showing a summary file](screenshots/notepad-summary-output.png)
 
-*Figure 15. Diagnostic evidence, not a passing test: the captured conversation shows VEDA declining to read `R-1.pdf`. The automated PDF-summary unit test mocks both PDF extraction and model responses, so this real-file workflow still needs an end-to-end acceptance test. See [Screenshot Evidence](screenshots/README.md) and the [VEDA Test Report](test-reports/VEDA-Test-Report-2026-12-13.md).*
+*Figure 15. A summary file open in Notepad. The screenshot proves only that this text was visible; it does not establish which operation generated it.*
 
-![Figure 16. Notepad showing a summary file](screenshots/10-notepad-summary-output.png)
+![Figure 16. Workspace file read with the file contents shown in chat](screenshots/workspace-file-read.png)
 
-*Figure 16. A summary file open in Notepad. The screenshot proves only that this text was visible; it does not establish which operation generated it.*
+*Figure 16. The workspace file-read conversation and `hello.py` contents visible in Notepad.*
+
+![Figure 17. Chat answer explaining the five Vs of management](screenshots/chat-general-knowledge.png)
+
+*Figure 17. General-knowledge response displayed in the chat interface.*
+
+![Figure 18. Chat answer defining data analytics](screenshots/chat-data-analytics-explanation.png)
+
+*Figure 18. Data-analytics explanation displayed in the chat interface.*
+
+![Figure 19. Python file creation response and file open in Notepad](screenshots/python-file-creation.png)
+
+*Figure 19. A response to a request to create `for.py`, with the file visible in Notepad.*
 
 Remove paths and personal information that should not appear in a public report. The report still needs the approved architecture/workflow diagrams and screenshots of a verified successful file operation before formal submission.
 
@@ -455,12 +470,15 @@ Remove paths and personal information that should not appear in a public report.
 | Component | Technology or file | Responsibility |
 |---|---|---|
 | API and orchestration | FastAPI, `app/app.py` | HTTP routes, request validation, database access, chat/model integration |
-| Database | Python `sqlite3`, SQLite FTS5 | Workspace metadata, conversations, messages, and full-text index |
+| Database | Python `sqlite3`, SQLite FTS5 | Workspace metadata, conversations, workflow plans, prompt skills, bounded agent-run history, and full-text index |
 | Local language model | llama.cpp `llama-server`, GGUF | Local prompt generation through an HTTP interface [4] |
-| Frontend | HTML, JavaScript, locally compiled Tailwind CSS | Chat, settings, workspace tree, file dialogs, response display |
+| Frontend | HTML, JavaScript, locally compiled Tailwind CSS | Chat, settings including MCP setup, workspace tree, file dialogs, response display |
 | Retrieval | `tool/rag.py` | File discovery, supported extraction, chunking, indexing, search |
+| MCP integration | `app/mcp_server.py`, `/api/mcp/config` | Copyable host configuration and local stdio server with read-only workspace listing, indexed search, and file reading |
 | Request understanding | `tool/intent_router.py` | Selects relevant tool families from natural-language requests |
-| Workflow | `tool/workflow.py` | Executes bounded multi-step file or desktop tasks in order |
+| Workflow | `tool/workflow.py`, `app/app.py` | Validates and executes bounded multi-step tasks; persists reusable plans locally and runs file tasks only in a selected workspace |
+| Prompt skills | `app/app.py`, `frontend/app.js` | Stores local plain-language instructions and applies them to chat only when explicitly selected |
+| Agent planning | `app/app.py`, `frontend/app.js` | Produces a six-step maximum preview, requires explicit approval before execution, and stores summary-only local run history |
 | File and project tools | `tool/rag.py`, `tool/project_summary.py` | Workspace search, read/write operations, document extraction and summaries |
 | Math and charts | `tool/math_tools.py`, `tool/visualization.py` | Safe arithmetic, statistics, and charts from supplied data |
 | Desktop operations | `tool/windows.py`, `tool/system_tools.py`, `tool/quick_settings.ps1` | Allowlisted application opening, local system details, and Windows controls |
@@ -478,9 +496,23 @@ Selectable PDF text is extracted locally with `pypdf`. DOCX and XLSX content is 
 
 ## 4.3 Natural-language tools
 
-The intent router selects only relevant tool schemas for requests. The model can ask the backend to perform a supported operation, and the backend executes it and returns a structured result. The workflow tool executes multiple task steps in order, such as preparing a file and opening it in an approved application. It does not grant arbitrary command execution. If a requested file creation has no selected workspace, the project rejects that operation rather than quietly writing into its own data folder.
+The intent router selects only relevant tool schemas for requests. The model can ask the backend to perform a supported operation, and the backend executes it and returns a structured result. The workflow tool executes multiple task steps in order, such as preparing a file and opening it in an approved application. Reusable plans are stored in the local SQLite database, capped at 10 steps, validated on save and run, and require confirmation in the interface. File paths are relative to the selected workspace and reject absolute paths and parent-directory traversal. The workflow engine stops at the first failed step and does not grant arbitrary command execution. If a requested file creation has no selected workspace, the project rejects that operation rather than quietly writing into its own data folder.
 
 The math tool evaluates permitted arithmetic operations without Python `eval`. Statistics operate on values provided by the user or read from an accessible workspace file. The visualization tool validates chart values and labels against its input data before returning chart output.
+
+### Read-only MCP access
+
+The optional stdio MCP server lets a compatible host list workspace names, search an already-built RAG index, and read UTF-8 files through VEDA's loopback API. The Settings → MCP Integration panel displays the current VS Code host entry and its three read-only tools. The external MCP host launches and manages its own connection; VEDA does not claim that a host is connected. The server exposes no write, shell, or desktop-control tools, and file access remains workspace-bound. Since the connected host receives workspace excerpts and file contents, users should connect only hosts they trust and review that host's model-provider privacy settings.
+
+### Local prompt skills
+
+Users can create and edit local plain-language skill instructions, then explicitly select a skill for chat. Only the selected skill's name, description, and instructions are added to that request; skills are not automatically chosen, cannot grant tools or override VEDA restrictions, and are never executed as code. Skills are stored in the local database and included in data exports.
+
+### Bounded planner-executor and starter library
+
+The planner makes one structured proposal of at most six existing workflow actions. The interface displays each action and proposed file content before asking the user to approve execution. Plans do not run during generation; VEDA performs no automatic retries or replanning, and execution stops at the first failed step. The planner excludes actions whose generated content would not be reviewable before approval. Its request is sent to the configured AI provider, as disclosed in the interface.
+
+The starter library seeds ten editable prompt skills for code explanations, project guidance, writing review, debugging, document summaries, study tutoring, tabular-data analysis, focused test design, milestone planning, and release notes. It also seeds seven create-only workspace templates for project checklists, meeting notes, bug reports, test plans, study plans, release readiness, and project handoffs. Pack upgrades add only the entries introduced by that version, without restoring deleted starters or overwriting existing customizations. The composer also provides reusable prompts for explanations, debugging, test design, and meeting-note summaries. Up to 50 completed run summaries are retained locally; active plans are bounded to 10 at a time, and full task content is removed after approval or cancellation. The data export includes reusable workflows, prompt skills, and agent run summaries.
 
 ## 4.4 Model and speech setup
 
@@ -501,6 +533,7 @@ Microphone transcription uses faster-whisper with the multilingual `tiny` model 
 | Desktop actions | `POST /api/desktop/action` | Open supported applications or folders |
 | Conversations | `/api/conversations` and message subroutes | Chat history, revise, and deletion |
 | Chat | `POST /api/chat`, `POST /v1/chat/completions` | VEDA chat and OpenAI-compatible local route |
+| Agent runs | `/api/agent-runs/plan`, `/approve`, `/cancel`, and history routes | Bounded plan preview, explicit execution approval, and local run summaries |
 | Models and runtime | `/api/models`, `/api/runtime/start`, `/api/runtime/stop`, `/api/runtime/vision` | Model library and inference lifecycle |
 | Retrieval | `/api/rag/index/{id}`, `/api/rag/status/{id}`, `/api/rag/search` | Indexing and workspace search |
 | Speech | `/api/audio/transcribe`, `/api/audio/speak` | Local speech input and output |
@@ -513,16 +546,22 @@ The root `README.md` describes installation, use, and configuration. The `app/` 
 
 ## 5.1 Test approach
 
-The automated suite uses Python's `unittest` framework to exercise workspace, chat, file, model, math, visualization, and desktop-tool behaviour. The tests use temporary workspace data and controlled model responses to validate application logic without requiring an actual model generation for each case. This gives repeatable checks for route and tool behaviour, but it does not replace usability testing on target computers or live inference measurements.
+The automated suite uses Python's `unittest` framework to exercise workspace, chat, file, model, math, visualization, desktop-tool, workflow-plan, MCP, prompt-skill, and bounded-agent behaviour. The tests use temporary workspace data and controlled model responses to validate application logic without requiring an actual model generation for each case. This gives repeatable checks for route and tool behaviour, but it does not replace usability testing on target computers or live inference measurements.
 
 ## 5.2 Test environment and result
 
-**Test date:** 13 December 2026  
+**Historical baseline date:** 13 December 2026
+**Current verification date:** 14 December 2026
 **Python:** 3.14.10 in the project virtual environment  
-**Automated result:** 38 tests run; 38 passed; 0 failed. The exact output and test coverage matrix are in the [VEDA Test Report](test-reports/VEDA-Test-Report-2026-12-13.md).  
+**Dated baseline:** 38 tests run; 38 passed; 0 failed. The exact output and baseline coverage matrix are in the [VEDA Test Report](test-reports/VEDA-Test-Report-2026-12-13.md).
+**Current verification:** 64 tests run; 64 passed; 0 failed. This includes RAG, provider, workflow-plan, MCP, prompt-skill, and Piper module-launch regression coverage; v1-to-v3 and v2-to-v3 starter-pack upgrades; planner limits and path/action validation; approval gating; interrupted-run recovery; summary-only run history; and export inclusion.
 **Additional checks:** `pip check` reported no broken requirements. Four PowerShell scripts parsed successfully: `launch_veda.ps1`, `setup_assets.ps1`, `stop_veda.ps1`, and `tool/quick_settings.ps1`. `node --check frontend/app.js` passed during the related frontend verification.
 
-The live `/api/health` endpoint could not be independently reached from the restricted review environment because local socket access was denied. This is an environment limitation, not a reported API failure. Do not record a manual startup pass until it is run on the target Windows computer and evidenced.
+The dated baseline could not independently reach `/api/health` because that review environment denied local socket access. The current running VEDA instance returned a healthy status with the local model ready. A disposable-workspace smoke test passed live create/read/append/edit/copy/move/delete operations and rejected a parent-directory traversal attempt with HTTP 400. After fixing explicit `read_workspace_file` routing, the live local model read a temporary file and returned its exact marker. A temporary chat after restart also returned the requested exact model marker.
+
+The browser showed the MCP Integration settings panel, its current VS Code stdio configuration, and three read-only tools; copying the configuration reported success. A live stdio MCP client listed the three tools, listed the temporary workspace, and read its marker without exposing write tools. A Calculator launch through the Windows action endpoint returned success and a new process was observed and closed; Notepad was already running and was left untouched. Quick Settings were not changed.
+
+The Piper Windows console launcher exited without generating a file; invoking the installed Python module fixed the backend. The live speech endpoint returned a WAV, and Whisper successfully transcribed Piper-generated English audio. A live microphone capture was stopped before upload; no ambient recording was submitted. Browser checks confirmed actionable permission-denial guidance, consistent Edit controls for skills and workflow plans, visible Edit/Run plan actions on a narrow layout, and working edit dialogs. These are bounded local smoke checks, not full speech-quality, PDF, remote-provider, external MCP-host, accessibility, or second-computer acceptance.
 
 ## 5.3 Automated coverage summary
 
@@ -535,13 +574,16 @@ The live `/api/health` endpoint could not be independently reached from the rest
 | Retrieval and documents | RAG indexing, PDF-summary tool orchestration with mocked extraction, DOCX/XLSX extraction, source handling | Passed |
 | Chat and model behaviour | Tool selection, context overflow retry, think mode, model startup selection, vision preference | Passed |
 | Workflow and Windows actions | Multi-step execution, Notepad task routing, application allowlist, Quick Settings result reporting | Passed |
+| Prompt skills | CRUD and validation, local export, explicit application to chat only | Passed |
+| Bounded planner | Six-step plan validation, workspace path protections, explicit approval, cancellation, and summary-only history | Passed |
+| Starter library | Initial seed and upgrade add-ons preserve existing edits and deletions | Passed |
 | Math and visualization | Safe arithmetic, statistics, chart routing with supplied values | Passed |
 | Response quality safeguards | Avoids invented file inventories and unverified workspace file mentions | Passed |
-| **Total** | **Automated suite: 38 tests** | **38 passed** |
+| **Total** | **Automated suite: 64 tests** | **64 passed** |
 
 These results describe automated tests only. Attach the saved test output or screenshots as an appendix if the supervisor requires evidence. The report does not claim all possible Windows devices, installed applications, local models, or input documents have been manually tested.
 
-The automated PDF-summary test uses mocked PDF extraction and mocked model replies. It does not establish that a real PDF is extracted and summarised successfully. A supplied screenshot records VEDA declining to read `R-1.pdf`; this is a user-facing diagnostic and the matching end-to-end acceptance test remains unrun. See the [test report](test-reports/VEDA-Test-Report-2026-12-13.md).
+The automated PDF-summary test uses mocked PDF extraction and mocked model replies. It does not establish that a real PDF is extracted and summarised successfully. The matching end-to-end acceptance test remains unrun and must not be reported as passing based only on the unit test. See the [test report](test-reports/VEDA-Test-Report-2026-12-13.md).
 
 ## 5.4 Acceptance checks to execute on the submission computer
 
@@ -566,13 +608,13 @@ Do not mark these checks as passed until they have actually been performed on th
 
 The tests support the conclusion that core application logic for workspace safety, file operations, retrieval, conversation handling, local-model request preparation, and selected tools behaves as expected in controlled tests. They do not provide a measured response-time comparison, model accuracy study, security penetration test, or broad hardware compatibility evaluation. Local language-model responses can still be incorrect. Search quality depends on supported extraction and textual overlap with the user's question. Model performance depends on the chosen GGUF quantisation and computer hardware.
 
-The API has no authentication and should not be exposed beyond the local machine without a separate security design. Local database records are not encrypted by VEDA. Cloud inference is not connected in the current project. Scanned-PDF OCR, broader file extraction, cross-platform desktop automation, and hardware-specific benchmark data remain outside the verified implementation.
+The API has no authentication and should not be exposed beyond the local machine without a separate security design. Local database records are not encrypted by VEDA. The OpenAI-compatible request path has mocked-response coverage, but a live remote provider has not been acceptance-tested. Scanned-PDF OCR, broader file extraction, cross-platform desktop automation, and hardware-specific benchmark data remain outside the verified implementation.
 
 # 6. Conclusion and future work
 
-VEDA AI integrates local language-model chat with workspace-aware retrieval and bounded file and desktop tools. Its design keeps ordinary inference on the user's computer, separates project data from user-selected workspace output, and provides setup scripts for the backend, model runtime, speech assets, and graphical interface. The automated test suite currently passes all 38 tests included in the repository.
+VEDA AI integrates local language-model chat, optional OpenAI-compatible inference, workspace-aware retrieval, reusable bounded workflow plans, user-invoked local prompt skills, a user-approved bounded planner-executor, a read-only MCP interface with a copyable settings panel, and file and desktop tools. Its design keeps local inference available by default, separates project data from user-selected workspace output, and provides setup scripts for the backend, model runtime, speech assets, and graphical interface. The automated test suite currently passes all 64 tests included in the repository.
 
-The next improvements should be selected after user testing and supervisor review. Useful areas include recording reproducible startup and GUI acceptance evidence, measuring model response time on documented hardware, improving OCR and document coverage, expanding accessibility and interface testing, reviewing local data protection, and documenting the exact model and third-party license terms used for a given release. Any addition of remote model providers should include explicit privacy and credential handling.
+The next improvements should be selected after user testing and supervisor review. Useful areas include live provider acceptance testing, recording reproducible startup and GUI evidence, measuring model response time on documented hardware, improving OCR and document coverage, expanding accessibility and interface testing, reviewing local data protection, and documenting exact model and third-party license terms used for a release.
 
 ## 6.1 Future enhancements
 
@@ -613,7 +655,7 @@ The `requirements.txt` file contains Python packages. llama.cpp, GGUF weights, W
 - [ ] Add the project guide's name and designation, and fill in approved title and submission dates.
 - [ ] Insert the college-approved title page, certificate, declaration, and acknowledgement.
 - [ ] Add an approved system context diagram, use-case model, workflow or sequence diagram, and database diagram where required.
-- [x] Add the supplied genuine UI screenshots and describe each figure; the PDF refusal image is explicitly marked diagnostic.
+- [x] Add genuine UI screenshots with captions; treat screenshots as visible-interface evidence, not proof of backend success.
 - [ ] Add a verified successful file-operation screenshot and end-to-end PDF summary evidence if those functions are included in the final demonstration.
 - [x] Preserve the automated test output and summary in the [test report](test-reports/VEDA-Test-Report-2026-12-13.md).
 - [ ] Complete the manual acceptance-test table with actual results and screenshots from the submission computer.

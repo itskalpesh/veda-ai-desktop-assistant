@@ -1,8 +1,4 @@
-"""VEDA local assistant API and frontend host.
-
-The database and all model processes stay on this machine. External model
-providers are intentionally not contacted by this backend.
-"""
+"""VEDA assistant API and frontend host."""
 
 from __future__ import annotations
 
@@ -26,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -43,7 +39,7 @@ from tool.rag import (
 )
 from tool.response_formatter import RESPONSE_FORMATTER_TOOL_SCHEMA, format_response, format_workflow_result
 from tool.windows import open_windows_app, open_windows_folder
-from tool.workflow import WORKFLOW_TOOL_SCHEMA, execute_workflow
+from tool.workflow import WORKFLOW_ACTIONS, WORKFLOW_TOOL_SCHEMA, execute_workflow, validate_workflow_tasks
 from tool.intent_router import route_user_request, should_use_workspace_rag
 from tool.system_tools import adjust_system_volume, current_time, find_local_files, list_local_directory, open_local_path, set_quick_setting, system_info
 from tool.visualization import VISUALIZATION_TOOL_SCHEMA, build_chart_payload
@@ -76,8 +72,160 @@ PIPER_VOICE_PATHS = {
 }
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_PROMPT_CHARS = 100_000
+DEFAULT_OPENAI_COMPATIBLE_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_OPENAI_COMPATIBLE_MODEL = "gpt-4o-mini"
+MAX_AGENT_PLAN_STEPS = 6
+MAX_AGENT_PLAN_BYTES = 64_000
+MAX_AGENT_RUN_HISTORY = 50
+MAX_PENDING_AGENT_RUNS = 10
+STARTER_PACK_VERSION_V1 = "2026-12-14-v1"
+STARTER_PACK_VERSION_V2 = "2026-12-14-v2"
+STARTER_PACK_VERSION = "2026-12-14-v3"
+STARTER_PROMPT_SKILLS = (
+    (
+        "starter-skill-explain-code-v1",
+        "Explain code clearly",
+        "Use when asking VEDA to understand code.",
+        "Explain the code's purpose first, then its main flow and important edge cases. Define unfamiliar terms briefly. Ground claims in the provided code and distinguish observations from suggestions.",
+    ),
+    (
+        "starter-skill-project-guide-v1",
+        "Workspace project guide",
+        "Use when asking about a selected project.",
+        "Give a concise overview of the project's purpose, important components, and how they relate. Use only files and evidence actually provided by workspace retrieval or tools; identify uncertainty instead of guessing.",
+    ),
+    (
+        "starter-skill-writing-review-v1",
+        "Review writing",
+        "Use when asking for writing feedback.",
+        "Review for clarity, structure, tone, and grammar. Preserve the author's intent and voice. Separate concrete issues from optional suggestions, and do not rewrite the text unless requested.",
+    ),
+    (
+        "starter-skill-debug-error-v1",
+        "Debug an error",
+        "Use when providing an error message or traceback.",
+        "Identify the relevant error and likely cause from the supplied evidence. Suggest the smallest verifiable next step. Do not claim code was run or a fix was verified unless an actual tool or test result confirms it.",
+    ),
+)
+STARTER_PROMPT_SKILL_ADDITIONS_V2 = (
+    (
+        "starter-skill-document-summary-v2",
+        "Summarize a document",
+        "Use with a supplied document or retrieved workspace files.",
+        "Summarize only the supplied document or retrieved workspace sources. Preserve important names, dates, figures, and qualifications. Organize the result into purpose, key points, and open questions. Cite a source file or page only when that information is available, and mark missing details instead of inferring them.",
+    ),
+    (
+        "starter-skill-study-tutor-v2",
+        "Study tutor",
+        "Use when learning a topic or practicing a concept.",
+        "Explain the requested topic in plain language at the level indicated by the user. Give one short worked example, then end with one concise self-check question. If the user shares an attempt, explain what is correct and clarify misunderstandings respectfully. Do not invent curriculum requirements.",
+    ),
+    (
+        "starter-skill-data-analysis-v2",
+        "Analyze tabular data",
+        "Use when interpreting supplied or retrieved tables.",
+        "Use only the supplied or retrieved data. Check column meanings, units, missing values, and duplicates before drawing conclusions. Show the basis for numeric claims, distinguish descriptive patterns from causal claims, and state uncertainty or assumptions.",
+    ),
+    (
+        "starter-skill-test-design-v2",
+        "Design focused tests",
+        "Use when planning tests for a behavior or code change.",
+        "Propose a small set of focused tests for normal behavior, important boundaries, and failure cases. Follow the project's test framework when it is evident. Explain the behavior each test protects, avoid unrelated implementation details, and never claim tests were run without an actual result.",
+    ),
+)
+STARTER_PROMPT_SKILL_ADDITIONS = (
+    (
+        "starter-skill-milestone-planning-v3",
+        "Plan a project milestone",
+        "Use when breaking a project goal into milestones.",
+        "Turn the user's goal into a small ordered set of milestones, each with a concrete deliverable, completion criteria, dependencies, and risks. Keep scope proportionate, distinguish assumptions, and avoid treating optional ideas as requirements.",
+    ),
+    (
+        "starter-skill-release-notes-v3",
+        "Prepare release notes",
+        "Use when drafting notes for a release.",
+        "Group verified user-facing changes into Added, Changed, Fixed, and Known issues. Use only supplied or repository evidence, omit empty sections, explain impact plainly, and flag anything that is unverified. Do not invent version numbers or dates.",
+    ),
+)
+STARTER_WORKFLOW_PLANS = (
+    (
+        "starter-plan-project-checklist-v1",
+        "Create a project checklist",
+        "Create a starter checklist in the selected workspace without replacing an existing file.",
+        [{"action": "create_file", "path": "PROJECT-CHECKLIST.md", "content": "# Project checklist\n\n## Goals\n- [ ] Describe the project goal\n\n## Setup\n- [ ] Document prerequisites and setup steps\n\n## Verification\n- [ ] Record the checks needed before release\n\n## Follow-up\n- [ ] List open questions and next steps\n"}],
+    ),
+    (
+        "starter-plan-meeting-notes-v1",
+        "Create a meeting notes template",
+        "Create a reusable meeting-notes template in the selected workspace.",
+        [{"action": "create_file", "path": "MEETING-NOTES.md", "content": "# Meeting notes\n\n- Date:\n- Participants:\n- Topic:\n\n## Discussion\n\n## Decisions\n\n## Action items\n- [ ] Owner — task — due date\n\n## Open questions\n"}],
+    ),
+)
+STARTER_WORKFLOW_PLAN_ADDITIONS_V2 = (
+    (
+        "starter-plan-bug-report-v2",
+        "Create a bug report template",
+        "Create BUG-REPORT.md in the selected workspace for reproducible issue reports without replacing an existing file.",
+        [{"action": "create_file", "path": "BUG-REPORT.md", "content": "# Bug report\n\n## Summary\n\n## Environment\n- Operating system:\n- App/version:\n\n## Preconditions\n\n## Steps to reproduce\n1. \n\n## Expected behavior\n\n## Actual behavior\n\n## Frequency\n\n## Logs or screenshots\n\n## Additional notes\n"}],
+    ),
+    (
+        "starter-plan-test-plan-v2",
+        "Create a test plan template",
+        "Create TEST-PLAN.md in the selected workspace to organize test scope and scenarios without replacing an existing file.",
+        [{"action": "create_file", "path": "TEST-PLAN.md", "content": "# Test plan\n\n## Objective\n\n## Scope\n### In scope\n\n### Out of scope\n\n## Test environment\n\n## Scenarios\n| ID | Scenario | Input / steps | Expected result | Status |\n|---|---|---|---|---|\n| T-01 |  |  |  | Not run |\n\n## Risks and assumptions\n\n## Exit criteria\n"}],
+    ),
+    (
+        "starter-plan-study-plan-v2",
+        "Create a study plan template",
+        "Create STUDY-PLAN.md in the selected workspace to organize learning goals and review without replacing an existing file.",
+        [{"action": "create_file", "path": "STUDY-PLAN.md", "content": "# Study plan\n\n## Learning goal\n\n## Available time\n\n## Topics\n| Topic | Priority | Target date | Status |\n|---|---|---|---|\n|  |  |  | Not started |\n\n## Weekly schedule\n\n## Practice and review\n\n## Questions or blockers\n\n## Progress notes\n"}],
+    ),
+)
+STARTER_WORKFLOW_PLAN_ADDITIONS = (
+    (
+        "starter-plan-release-checklist-v3",
+        "Create a release checklist",
+        "Create RELEASE-CHECKLIST.md in the selected workspace to track release readiness.",
+        [{"action": "create_file", "path": "RELEASE-CHECKLIST.md", "content": "# Release checklist\n\n## Scope and version\n- [ ] Confirm the release scope and version\n\n## Quality\n- [ ] Run the relevant automated tests\n- [ ] Review known issues and regressions\n- [ ] Verify supported platforms and configuration\n\n## Documentation and packaging\n- [ ] Update user-facing documentation and release notes\n- [ ] Verify build artifacts and installation steps\n\n## Privacy and security\n- [ ] Check for secrets, unintended data, and permission changes\n\n## Sign-off\n- [ ] Record reviewer and release date\n- [ ] Capture remaining risks and follow-up actions\n"}],
+    ),
+    (
+        "starter-plan-project-handoff-v3",
+        "Create a project handoff template",
+        "Create PROJECT-HANDOFF.md in the selected workspace to document the current project state.",
+        [{"action": "create_file", "path": "PROJECT-HANDOFF.md", "content": "# Project handoff\n\n## Project purpose\n\n## Current status\n\n## Setup and run\n\n## Key files and components\n\n## Tests and verification\n\n## Decisions and constraints\n\n## Known issues and risks\n\n## Next actions\n| Action | Owner | Priority | Status |\n|---|---|---|---|\n|  |  |  | Not started |\n\n## Contacts and references\n"}],
+    ),
+)
+AGENT_ALLOWED_ACTIONS = WORKFLOW_ACTIONS - {"write_text_in_notepad"}
+AGENT_PLAN_TASK_SCHEMA = json.loads(json.dumps(
+    WORKFLOW_TOOL_SCHEMA["function"]["parameters"]["properties"]["tasks"]["items"]
+))
+AGENT_PLAN_TASK_SCHEMA["properties"]["action"]["enum"] = sorted(AGENT_ALLOWED_ACTIONS)
+AGENT_PLAN_TOOL_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "propose_workflow",
+        "description": (
+            "Propose a bounded workflow for the user's request. This only creates a preview; "
+            "do not execute any task. Use at most six existing VEDA workflow actions."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "tasks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_AGENT_PLAN_STEPS,
+                    "items": AGENT_PLAN_TASK_SCHEMA,
+                }
+            },
+            "required": ["tasks"],
+        },
+    },
+}
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
+RUNTIME_SETTINGS_LOCK = threading.Lock()
+PROVIDER_API_KEY = ""
 
 
 def utc_now() -> str:
@@ -89,6 +237,11 @@ def new_id(prefix: str) -> str:
 
 
 def update_runtime_settings(**values: Any) -> None:
+    with RUNTIME_SETTINGS_LOCK:
+        _update_runtime_settings_locked(**values)
+
+
+def _update_runtime_settings_locked(**values: Any) -> None:
     settings_path = DATA_DIR / "settings.json"
     try:
         settings = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.is_file() else {}
@@ -116,6 +269,51 @@ def connect_db():
         raise
     finally:
         connection.close()
+
+
+def _seed_starter_content(connection: sqlite3.Connection) -> None:
+    seeded = connection.execute(
+        "SELECT value FROM app_metadata WHERE key = 'starter_pack_version'"
+    ).fetchone()
+    if seeded and seeded["value"] == STARTER_PACK_VERSION:
+        return
+
+    if not seeded:
+        prompt_skills = (
+            STARTER_PROMPT_SKILLS
+            + STARTER_PROMPT_SKILL_ADDITIONS_V2
+            + STARTER_PROMPT_SKILL_ADDITIONS
+        )
+        workflow_plans = (
+            STARTER_WORKFLOW_PLANS
+            + STARTER_WORKFLOW_PLAN_ADDITIONS_V2
+            + STARTER_WORKFLOW_PLAN_ADDITIONS
+        )
+    elif seeded["value"] == STARTER_PACK_VERSION_V1:
+        prompt_skills = STARTER_PROMPT_SKILL_ADDITIONS_V2 + STARTER_PROMPT_SKILL_ADDITIONS
+        workflow_plans = STARTER_WORKFLOW_PLAN_ADDITIONS_V2 + STARTER_WORKFLOW_PLAN_ADDITIONS
+    else:
+        prompt_skills = STARTER_PROMPT_SKILL_ADDITIONS
+        workflow_plans = STARTER_WORKFLOW_PLAN_ADDITIONS
+
+    now = utc_now()
+    for skill_id, name, description, instructions in prompt_skills:
+        connection.execute(
+            """INSERT OR IGNORE INTO prompt_skills(id, name, description, instructions, created_at, updated_at)
+               VALUES(?, ?, ?, ?, ?, ?)""",
+            (skill_id, name, description, instructions, now, now),
+        )
+    for plan_id, name, description, tasks in workflow_plans:
+        connection.execute(
+            """INSERT OR IGNORE INTO workflow_plans(id, name, description, tasks_json, created_at, updated_at)
+               VALUES(?, ?, ?, ?, ?, ?)""",
+            (plan_id, name, description, json.dumps(tasks, ensure_ascii=False), now, now),
+        )
+    connection.execute(
+        """INSERT INTO app_metadata(key, value) VALUES('starter_pack_version', ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
+        (STARTER_PACK_VERSION,),
+    )
 
 
 def init_db() -> None:
@@ -171,6 +369,47 @@ def init_db() -> None:
                 complete INTEGER NOT NULL DEFAULT 0
             );
 
+            CREATE TABLE IF NOT EXISTS workflow_plans (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                description TEXT NOT NULL DEFAULT '',
+                tasks_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS prompt_skills (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                description TEXT NOT NULL DEFAULT '',
+                instructions TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS app_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS agent_runs (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+                model TEXT NOT NULL DEFAULT 'local-model',
+                request_summary TEXT NOT NULL,
+                request_text TEXT,
+                tasks_json TEXT,
+                steps_json TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL CHECK(status IN ('awaiting_approval', 'running', 'completed', 'failed', 'cancelled')),
+                result_summary TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                completed_at TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agent_runs_created
+                ON agent_runs(created_at DESC);
+
             CREATE VIRTUAL TABLE IF NOT EXISTS rag_chunks USING fts5(
                 workspace_id UNINDEXED,
                 file_path UNINDEXED,
@@ -189,6 +428,16 @@ def init_db() -> None:
                    VALUES(?, ?, ?, ?)""",
                 ("ws-veda", "VEDA", str(ROOT_DIR), utc_now()),
             )
+        _seed_starter_content(connection)
+        interrupted_at = utc_now()
+        connection.execute(
+            """UPDATE agent_runs
+               SET request_text = NULL, tasks_json = NULL, status = 'failed',
+                   result_summary = 'Execution was interrupted; VEDA did not resume it. Check the workspace for completed actions.',
+                   updated_at = ?, completed_at = ?
+               WHERE status = 'running'""",
+            (interrupted_at, interrupted_at),
+        )
 
 
 init_db()
@@ -251,6 +500,7 @@ class ChatRequest(BaseModel):
     temperature: float = Field(default=0.6, ge=0, le=2)
     top_p: float = Field(default=0.9, ge=0, le=1)
     system_prompt: str = Field(default="", max_length=10_000)
+    skill_id: str | None = Field(default=None, min_length=1, max_length=100)
     think_mode: bool = False
     temporary: bool = False
     use_rag: bool = False
@@ -272,6 +522,39 @@ class VisionPreference(BaseModel):
 class SpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10_000)
     language: str = Field(default="auto", max_length=12)
+
+
+class ProviderSettingsUpdate(BaseModel):
+    mode: str = Field(pattern="^(local|openai_compatible)$")
+    base_url: str = Field(default=DEFAULT_OPENAI_COMPATIBLE_BASE_URL, max_length=2048)
+    model: str = Field(default=DEFAULT_OPENAI_COMPATIBLE_MODEL, min_length=1, max_length=160)
+    api_key: str = Field(default="", max_length=4096)
+
+
+class WorkflowPlanPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=500)
+    tasks: list[dict[str, Any]] = Field(min_length=1, max_length=10)
+
+
+class WorkflowPlanRunRequest(BaseModel):
+    workspace_id: str | None = Field(default=None, max_length=100)
+
+
+class AgentPlanRequest(BaseModel):
+    request: str = Field(min_length=1, max_length=4000)
+    model: str = Field(default="local-model", min_length=1, max_length=160)
+    workspace_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class AgentRunApprovalRequest(BaseModel):
+    confirmed: bool = False
+
+
+class PromptSkillPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=300)
+    instructions: str = Field(min_length=1, max_length=6_000)
 
 
 class RagSearchRequest(BaseModel):
@@ -642,13 +925,26 @@ def model_inventory() -> list[dict[str, Any]]:
     return inventory
 
 
+def _piper_command() -> list[str] | None:
+    configured_executable = os.environ.get("VEDA_PIPER_EXE")
+    if configured_executable:
+        return [configured_executable]
+    for module_name in ("piper_tts", "piper"):
+        if importlib.util.find_spec(module_name) is not None:
+            return [sys.executable, "-m", module_name]
+    executable = shutil.which("piper") or shutil.which("piper.exe")
+    if executable:
+        return [executable]
+    venv_piper = Path(sys.executable).resolve().parent / "piper.exe"
+    if venv_piper.is_file():
+        return [str(venv_piper)]
+    return None
+
+
 def audio_services_status() -> dict[str, Any]:
     whisper_installed = importlib.util.find_spec("faster_whisper") is not None
-    piper_binary = os.environ.get("VEDA_PIPER_EXE") or shutil.which("piper") or shutil.which("piper.exe")
-    if not piper_binary:
-        venv_piper = Path(sys.executable).resolve().parent / "piper.exe"
-        if venv_piper.is_file():
-            piper_binary = str(venv_piper)
+    piper_command = _piper_command()
+    piper_installed = piper_command is not None
     return {
         "whisper": {
             "installed": whisper_installed,
@@ -656,11 +952,11 @@ def audio_services_status() -> dict[str, Any]:
             "ready": whisper_installed and (WHISPER_MODEL_PATH / "model.bin").is_file(),
         },
         "piper": {
-            "installed": bool(piper_binary),
-            "executable": piper_binary,
+            "installed": piper_installed,
+            "executable": piper_command[0] if piper_command else None,
             "model_path": str(PIPER_MODEL_PATH),
             "voices": {language: path.is_file() and Path(f"{path}.json").is_file() for language, path in PIPER_VOICE_PATHS.items()},
-            "ready": bool(piper_binary) and all(path.is_file() and Path(f"{path}.json").is_file() for path in PIPER_VOICE_PATHS.values()),
+            "ready": piper_installed and all(path.is_file() and Path(f"{path}.json").is_file() for path in PIPER_VOICE_PATHS.values()),
         },
     }
 
@@ -679,7 +975,96 @@ def bootstrap_data() -> dict[str, Any]:
         "models_dir": str(MODELS_DIR),
         "runtime": runtime.status(),
         "audio": audio_services_status(),
+        "provider": provider_settings_response(),
     }
+
+
+def _read_provider_settings() -> dict[str, str]:
+    with RUNTIME_SETTINGS_LOCK:
+        settings_path = DATA_DIR / "settings.json"
+        if not settings_path.is_file():
+            return {
+                "mode": "local",
+                "base_url": DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+                "model": DEFAULT_OPENAI_COMPATIBLE_MODEL,
+            }
+        try:
+            saved = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail="Could not read VEDA provider settings.") from exc
+        if not isinstance(saved, dict):
+            raise HTTPException(status_code=500, detail="VEDA settings file has an invalid format.")
+        provider = saved.get("provider", {})
+        if not isinstance(provider, dict):
+            raise HTTPException(status_code=500, detail="VEDA provider settings have an invalid format.")
+        mode = provider.get("mode", "local")
+        if not isinstance(mode, str) or mode not in {"local", "openai_compatible"}:
+            raise HTTPException(status_code=500, detail="VEDA provider mode is invalid.")
+        base_url = str(provider.get("base_url") or DEFAULT_OPENAI_COMPATIBLE_BASE_URL)
+        model = str(provider.get("model") or DEFAULT_OPENAI_COMPATIBLE_MODEL).strip()
+        if mode == "openai_compatible":
+            try:
+                base_url = _validate_openai_compatible_base_url(base_url)
+            except HTTPException as exc:
+                raise HTTPException(status_code=500, detail="VEDA provider base URL is invalid.") from exc
+            if not model or len(model) > 160:
+                raise HTTPException(status_code=500, detail="VEDA provider model ID is invalid.")
+        return {
+            "mode": mode,
+            "base_url": base_url,
+            "model": model,
+        }
+
+
+def provider_settings_response() -> dict[str, Any]:
+    settings = _read_provider_settings()
+    with RUNTIME_SETTINGS_LOCK:
+        key_configured = bool(PROVIDER_API_KEY)
+    return {
+        **settings,
+        "api_key_configured": key_configured,
+    }
+
+
+def _validate_openai_compatible_base_url(base_url: str) -> str:
+    value = base_url.strip().rstrip("/")
+    try:
+        parts = urlsplit(value)
+        hostname = (parts.hostname or "").casefold()
+        parts.port
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Enter a valid OpenAI-compatible base URL.") from exc
+    if (
+        parts.scheme not in {"http", "https"}
+        or not hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+    ):
+        raise HTTPException(status_code=422, detail="Enter a base URL without credentials, query, or fragment.")
+    if parts.scheme != "https" and hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise HTTPException(status_code=422, detail="Non-local provider URLs must use HTTPS.")
+    return value
+
+
+def configure_provider(payload: ProviderSettingsUpdate) -> dict[str, Any]:
+    global PROVIDER_API_KEY
+    model = payload.model.strip()
+    if not model:
+        raise HTTPException(status_code=422, detail="Enter a model ID.")
+    if payload.mode == "openai_compatible":
+        base_url = _validate_openai_compatible_base_url(payload.base_url)
+        saved_provider = {"mode": payload.mode, "base_url": base_url, "model": model}
+    else:
+        saved_provider = {"mode": payload.mode, "model": model}
+    with RUNTIME_SETTINGS_LOCK:
+        _update_runtime_settings_locked(provider=saved_provider)
+        if payload.api_key.strip():
+            PROVIDER_API_KEY = payload.api_key.strip()
+        elif payload.mode == "local":
+            PROVIDER_API_KEY = ""
+    return provider_settings_response()
 
 
 def startup_model_selection(settings: dict[str, Any], inventory: list[dict[str, Any]]) -> tuple[Path | None, int]:
@@ -727,6 +1112,11 @@ def _call_llama_response(
     tools: list[dict[str, Any]] | None = None,
     think_mode: bool | None = None,
 ) -> tuple[dict[str, Any], str]:
+    provider = _read_provider_settings()
+    if provider["mode"] == "openai_compatible":
+        return _call_openai_compatible_response(
+            messages, provider, temperature, top_p, tools
+        )
     if not runtime.health_check():
         raise HTTPException(
             status_code=503,
@@ -772,6 +1162,75 @@ def _call_llama_response(
         raise HTTPException(status_code=502, detail="The local model server returned no assistant message.") from exc
     if not isinstance(assistant_message, dict):
         raise HTTPException(status_code=502, detail="The local model returned an invalid assistant message.")
+    return assistant_message, str(model_name)
+
+
+class _NoProviderRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+def _open_provider_request(request: Request, timeout: int) -> Any:
+    return build_opener(_NoProviderRedirects()).open(request, timeout=timeout)
+
+
+def _call_openai_compatible_response(
+    messages: list[dict[str, Any]],
+    provider: dict[str, str],
+    temperature: float,
+    top_p: float,
+    tools: list[dict[str, Any]] | None,
+) -> tuple[dict[str, Any], str]:
+    model = provider["model"]
+    request_payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "top_p": top_p,
+        "stream": False,
+        "max_tokens": min(1024, max(128, runtime.context_size // 8)),
+    }
+    if tools:
+        request_payload["tools"] = tools
+        request_payload["tool_choice"] = "auto"
+    headers = {"Content-Type": "application/json"}
+    with RUNTIME_SETTINGS_LOCK:
+        api_key = PROVIDER_API_KEY
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    request = Request(
+        f"{provider['base_url'].rstrip('/')}/chat/completions",
+        data=json.dumps(request_payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with _open_provider_request(request, timeout=120) as response:
+            response_body = response.read(5_000_001)
+        if len(response_body) > 5_000_000:
+            raise HTTPException(status_code=502, detail="The configured provider response is too large.")
+        result = json.loads(response_body.decode("utf-8"))
+    except HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise HTTPException(status_code=502, detail="The configured provider redirected the request; redirects are not allowed.") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"OpenAI-compatible provider returned HTTP {exc.code}. Check the endpoint, model, and API key.",
+        ) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach the configured AI provider: {exc}") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
+        raise HTTPException(status_code=502, detail="The configured provider returned an invalid response.") from exc
+
+    try:
+        choice = result["choices"][0]
+        assistant_message = dict(choice["message"])
+        assistant_message["_finish_reason"] = choice.get("finish_reason")
+        model_name = result.get("model") or model
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="The configured provider returned no assistant message.") from exc
+    if not isinstance(assistant_message, dict):
+        raise HTTPException(status_code=502, detail="The configured provider returned an invalid assistant message.")
     return assistant_message, str(model_name)
 
 
@@ -855,10 +1314,30 @@ app = FastAPI(title="VEDA AI", version="1.0.0", lifespan=lifespan)
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "build": "veda-natural-language-20261213-r35",
+        "build": "veda-natural-language-20261214-r37",
         "database": str(DB_PATH),
         "runtime": runtime.status(),
         "audio": audio_services_status(),
+    }
+
+
+@app.get("/api/mcp/config")
+def get_mcp_config() -> dict[str, Any]:
+    return {
+        "transport": "stdio",
+        "api_url": "http://127.0.0.1:8000",
+        "host_managed": True,
+        "tools": ["list_workspaces", "search_workspace", "read_workspace_file"],
+        "configuration": {
+            "servers": {
+                "veda": {
+                    "type": "stdio",
+                    "command": sys.executable,
+                    "args": ["-m", "app.mcp_server"],
+                    "cwd": str(ROOT_DIR),
+                }
+            }
+        },
     }
 
 
@@ -872,9 +1351,493 @@ def get_bootstrap() -> dict[str, Any]:
     return bootstrap_data()
 
 
+@app.get("/api/provider")
+def get_provider_settings() -> dict[str, Any]:
+    return provider_settings_response()
+
+
+@app.put("/api/provider")
+def put_provider_settings(payload: ProviderSettingsUpdate) -> dict[str, Any]:
+    return configure_provider(payload)
+
+
+def _workflow_plan_response(row: sqlite3.Row) -> dict[str, Any]:
+    try:
+        tasks = validate_workflow_tasks(json.loads(row["tasks_json"]))
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail="A saved workflow plan is invalid.") from exc
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "description": row["description"],
+        "tasks": tasks,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _workflow_plan_or_404(plan_id: str) -> dict[str, Any]:
+    with connect_db() as connection:
+        row = connection.execute("SELECT * FROM workflow_plans WHERE id = ?", (plan_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Workflow plan not found.")
+    return _workflow_plan_response(row)
+
+
+@app.get("/api/plans")
+def get_workflow_plans() -> list[dict[str, Any]]:
+    with connect_db() as connection:
+        rows = connection.execute(
+            "SELECT * FROM workflow_plans ORDER BY updated_at DESC, name COLLATE NOCASE"
+        ).fetchall()
+    return [_workflow_plan_response(row) for row in rows]
+
+
+@app.post("/api/plans", status_code=201)
+def create_workflow_plan(payload: WorkflowPlanPayload) -> dict[str, Any]:
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Enter a plan name.")
+    try:
+        tasks = validate_workflow_tasks(payload.tasks)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    now = utc_now()
+    plan_id = new_id("plan")
+    try:
+        with connect_db() as connection:
+            connection.execute(
+                """INSERT INTO workflow_plans(id, name, description, tasks_json, created_at, updated_at)
+                   VALUES(?, ?, ?, ?, ?, ?)""",
+                (plan_id, name, payload.description.strip(), json.dumps(tasks, ensure_ascii=False), now, now),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="A workflow plan with that name already exists.") from exc
+    return _workflow_plan_or_404(plan_id)
+
+
+@app.put("/api/plans/{plan_id}")
+def update_workflow_plan(plan_id: str, payload: WorkflowPlanPayload) -> dict[str, Any]:
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Enter a plan name.")
+    try:
+        tasks = validate_workflow_tasks(payload.tasks)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        with connect_db() as connection:
+            cursor = connection.execute(
+                """UPDATE workflow_plans
+                   SET name = ?, description = ?, tasks_json = ?, updated_at = ?
+                   WHERE id = ?""",
+                (name, payload.description.strip(), json.dumps(tasks, ensure_ascii=False), utc_now(), plan_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Workflow plan not found.")
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="A workflow plan with that name already exists.") from exc
+    return _workflow_plan_or_404(plan_id)
+
+
+@app.delete("/api/plans/{plan_id}", status_code=204)
+def delete_workflow_plan(plan_id: str) -> None:
+    with connect_db() as connection:
+        cursor = connection.execute("DELETE FROM workflow_plans WHERE id = ?", (plan_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Workflow plan not found.")
+
+
+@app.post("/api/plans/{plan_id}/run")
+def run_workflow_plan(plan_id: str, payload: WorkflowPlanRunRequest) -> dict[str, Any]:
+    plan = _workflow_plan_or_404(plan_id)
+    workspace_id = payload.workspace_id or ""
+    if workspace_id and not get_workspace(workspace_id):
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+    if _workflow_tasks_need_workspace(plan["tasks"]) and not workspace_id:
+        raise HTTPException(status_code=422, detail="Select a workspace before running this plan.")
+    result = execute_workflow(
+        plan["tasks"],
+        lambda task: _execute_workflow_task(
+            workspace_id,
+            task,
+            user_request=plan["description"],
+        ),
+    )
+    result["formatted_summary"] = format_workflow_result(result)
+    if workspace_id:
+        workspace = get_workspace(workspace_id)
+        result["workspace_files"] = workspace["files"] if workspace else []
+    return {"plan_id": plan_id, **result}
+
+
+def _workflow_tasks_need_workspace(tasks: list[dict[str, Any]]) -> bool:
+    workspace_actions = {
+        "create_file", "write_file", "append_file", "edit_file", "delete_file", "read_file",
+        "write_text_in_notepad", "open_workspace_file_in_notepad", "open_workspace_file_in_app",
+        "open_workspace_folder", "copy_file", "move_file",
+    }
+    return any(
+        task["action"] in workspace_actions or "path" in task or "destination" in task
+        for task in tasks
+    )
+
+
+def _validate_agent_tasks(tasks: Any) -> list[dict[str, Any]]:
+    validated = validate_workflow_tasks(tasks)
+    if len(validated) > MAX_AGENT_PLAN_STEPS:
+        raise ValueError(f"An agent plan can contain at most {MAX_AGENT_PLAN_STEPS} steps.")
+    if any(task["action"] not in AGENT_ALLOWED_ACTIONS for task in validated):
+        raise ValueError("An agent plan contains an action that cannot be reviewed before approval.")
+    if len(json.dumps(validated, ensure_ascii=False).encode("utf-8")) > MAX_AGENT_PLAN_BYTES:
+        raise ValueError("An agent plan exceeds the 64 KB size limit.")
+    return validated
+
+
+def _agent_task_summary(task: dict[str, Any], status: str | None = None) -> dict[str, Any]:
+    summary = {"action": task["action"]}
+    for field in ("path", "destination", "app"):
+        if field in task:
+            summary[field] = task[field]
+    if status:
+        summary["status"] = status
+    return summary
+
+
+def _agent_run_response(row: sqlite3.Row) -> dict[str, Any]:
+    try:
+        steps = json.loads(row["steps_json"])
+        tasks = _validate_agent_tasks(json.loads(row["tasks_json"])) if row["tasks_json"] else []
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail="A saved agent run is invalid.") from exc
+    if not isinstance(steps, list) or any(not isinstance(step, dict) for step in steps):
+        raise HTTPException(status_code=500, detail="A saved agent run has invalid step history.")
+    return {
+        "id": row["id"],
+        "workspace_id": row["workspace_id"],
+        "request_summary": row["request_summary"],
+        "tasks": tasks,
+        "steps": steps,
+        "status": row["status"],
+        "result_summary": row["result_summary"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "completed_at": row["completed_at"],
+    }
+
+
+def _agent_run_or_404(run_id: str) -> dict[str, Any]:
+    with connect_db() as connection:
+        row = connection.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Agent run not found.")
+    return _agent_run_response(row)
+
+
+@app.get("/api/agent-runs")
+def get_agent_runs() -> list[dict[str, Any]]:
+    with connect_db() as connection:
+        rows = connection.execute(
+            "SELECT * FROM agent_runs ORDER BY created_at DESC LIMIT ?",
+            (MAX_AGENT_RUN_HISTORY,),
+        ).fetchall()
+    return [_agent_run_response(row) for row in rows]
+
+
+@app.post("/api/agent-runs/plan", status_code=201)
+def plan_agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
+    request_text = payload.request.strip()
+    if not request_text:
+        raise HTTPException(status_code=422, detail="Describe the task to plan.")
+    workspace_id = payload.workspace_id or None
+    workspace = get_workspace(workspace_id) if workspace_id else None
+    if workspace_id and not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    system_prompt = (
+        "You are VEDA's bounded task planner. Convert only the user's explicit request into one short plan. "
+        "Return exactly one propose_workflow tool call with a tasks array of at most six steps. "
+        "Use only the supplied VEDA workflow actions and fields. Never include shell commands, scripts to execute, "
+        "network requests, autonomous retries, extra goals, or actions not needed for the request. "
+        "Include all proposed file content directly in the preview; never use an action that generates or changes content after approval. "
+        "Use relative paths inside the selected workspace. Do not execute tasks; this response is only a preview "
+        "that the user must inspect and explicitly approve before any action runs. "
+        f"A workspace is {'selected' if workspace else 'not selected'}."
+    )
+    assistant_message, _ = _call_llama_response(
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": request_text},
+        ],
+        payload.model,
+        0.1,
+        0.8,
+        [AGENT_PLAN_TOOL_SCHEMA],
+        False,
+    )
+
+    tool_calls = assistant_message.get("tool_calls")
+    if not isinstance(tool_calls, list) or len(tool_calls) != 1:
+        raise HTTPException(status_code=502, detail="The planner did not return exactly one bounded plan.")
+    function = (tool_calls[0] or {}).get("function") if isinstance(tool_calls[0], dict) else None
+    if not isinstance(function, dict) or function.get("name") != "propose_workflow":
+        raise HTTPException(status_code=502, detail="The planner returned an unsupported plan format.")
+    try:
+        arguments = json.loads(function.get("arguments") or "")
+        if not isinstance(arguments, dict) or set(arguments) != {"tasks"}:
+            raise ValueError("The plan must contain only a tasks list.")
+        tasks = _validate_agent_tasks(arguments["tasks"])
+        serialized_tasks = json.dumps(tasks, ensure_ascii=False)
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=f"The planner returned an invalid workflow: {exc}") from exc
+    if _workflow_tasks_need_workspace(tasks) and not workspace:
+        raise HTTPException(status_code=422, detail="Select a workspace before planning file or workspace actions.")
+
+    run_id = new_id("agent")
+    now = utc_now()
+    request_summary = " ".join(request_text.split())[:180]
+    step_summaries = [_agent_task_summary(task) for task in tasks]
+    with connect_db() as connection:
+        pending_count = connection.execute(
+            "SELECT COUNT(*) AS count FROM agent_runs WHERE status IN ('awaiting_approval', 'running')"
+        ).fetchone()["count"]
+        if pending_count >= MAX_PENDING_AGENT_RUNS:
+            raise HTTPException(
+                status_code=429,
+                detail=f"VEDA allows at most {MAX_PENDING_AGENT_RUNS} unapproved or running agent plans at a time.",
+            )
+        connection.execute(
+            """INSERT INTO agent_runs(
+                   id, workspace_id, model, request_summary, request_text, tasks_json, steps_json,
+                   status, created_at, updated_at
+               ) VALUES(?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)""",
+            (
+                run_id,
+                workspace_id,
+                payload.model,
+                request_summary,
+                request_text,
+                serialized_tasks,
+                json.dumps(step_summaries, ensure_ascii=False),
+                now,
+                now,
+            ),
+        )
+        connection.execute(
+            """DELETE FROM agent_runs
+               WHERE status IN ('completed', 'failed', 'cancelled')
+                 AND id NOT IN (
+                     SELECT id FROM agent_runs
+                     WHERE status IN ('completed', 'failed', 'cancelled')
+                     ORDER BY created_at DESC LIMIT ?
+                 )""",
+            (MAX_AGENT_RUN_HISTORY,),
+        )
+    return _agent_run_or_404(run_id)
+
+
+@app.post("/api/agent-runs/{run_id}/approve")
+def approve_agent_run(run_id: str, payload: AgentRunApprovalRequest) -> dict[str, Any]:
+    if not payload.confirmed:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required to run this plan.")
+    with connect_db() as connection:
+        row = connection.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Agent run not found.")
+        if row["status"] != "awaiting_approval":
+            raise HTTPException(status_code=409, detail="This agent run is no longer awaiting approval.")
+        try:
+            tasks = _validate_agent_tasks(json.loads(row["tasks_json"] or ""))
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=500, detail="The saved agent plan is invalid.") from exc
+        workspace_id = row["workspace_id"] or ""
+        model = row["model"]
+        if workspace_id and not get_workspace(workspace_id):
+            raise HTTPException(status_code=404, detail="The plan's workspace is no longer available.")
+        if _workflow_tasks_need_workspace(tasks) and not workspace_id:
+            raise HTTPException(status_code=422, detail="The saved plan requires a selected workspace.")
+        cursor = connection.execute(
+            """UPDATE agent_runs SET status = 'running', updated_at = ?
+               WHERE id = ? AND status = 'awaiting_approval'""",
+            (utc_now(), run_id),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=409, detail="This agent run is no longer awaiting approval.")
+        request_text = row["request_text"] or row["request_summary"]
+
+    result = execute_workflow(
+        tasks,
+        lambda task: _execute_workflow_task(
+            workspace_id,
+            task,
+            user_request=request_text,
+            model=model,
+        ),
+    )
+    result_steps = result["steps"]
+    step_summaries = []
+    for index, task in enumerate(tasks):
+        if index < len(result_steps):
+            status = "completed" if result_steps[index].get("ok") else "failed"
+        else:
+            status = "not_run"
+        step_summaries.append(_agent_task_summary(task, status))
+    succeeded = bool(result["ok"])
+    completed = int(result["completed"])
+    result_summary = (
+        f"Completed all {len(tasks)} approved steps."
+        if succeeded
+        else f"Stopped after {completed} completed step(s); later steps were not run."
+    )
+    status = "completed" if succeeded else "failed"
+    completed_at = utc_now()
+    with connect_db() as connection:
+        cursor = connection.execute(
+            """UPDATE agent_runs
+               SET request_text = NULL, tasks_json = NULL, steps_json = ?, status = ?,
+                   result_summary = ?, updated_at = ?, completed_at = ?
+               WHERE id = ? AND status = 'running'""",
+            (
+                json.dumps(step_summaries, ensure_ascii=False),
+                status,
+                result_summary,
+                completed_at,
+                completed_at,
+                run_id,
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=500, detail="Could not save agent run history.")
+    response: dict[str, Any] = {
+        "id": run_id,
+        "status": status,
+        "steps": step_summaries,
+        "result_summary": result_summary,
+        "completed": completed,
+        "total": len(tasks),
+    }
+    if workspace_id:
+        workspace = get_workspace(workspace_id)
+        response["workspace_files"] = workspace["files"] if workspace else []
+    return response
+
+
+@app.post("/api/agent-runs/{run_id}/cancel")
+def cancel_agent_run(run_id: str) -> dict[str, Any]:
+    now = utc_now()
+    with connect_db() as connection:
+        cursor = connection.execute(
+            """UPDATE agent_runs
+               SET request_text = NULL, tasks_json = NULL, status = 'cancelled',
+                   result_summary = 'Plan cancelled before execution.', updated_at = ?, completed_at = ?
+               WHERE id = ? AND status = 'awaiting_approval'""",
+            (now, now, run_id),
+        )
+        if cursor.rowcount == 0:
+            row = connection.execute("SELECT status FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Agent run not found.")
+            raise HTTPException(status_code=409, detail="This agent run cannot be cancelled in its current state.")
+    return _agent_run_or_404(run_id)
+
+
+@app.delete("/api/agent-runs/{run_id}", status_code=204)
+def delete_agent_run(run_id: str) -> None:
+    with connect_db() as connection:
+        row = connection.execute("SELECT status FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Agent run not found.")
+        if row["status"] == "running":
+            raise HTTPException(status_code=409, detail="An agent run cannot be deleted while it is running.")
+        connection.execute("DELETE FROM agent_runs WHERE id = ?", (run_id,))
+
+
+def _prompt_skill_response(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "description": row["description"],
+        "instructions": row["instructions"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _prompt_skill_or_404(skill_id: str) -> dict[str, Any]:
+    with connect_db() as connection:
+        row = connection.execute("SELECT * FROM prompt_skills WHERE id = ?", (skill_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Prompt skill not found.")
+    return _prompt_skill_response(row)
+
+
+@app.get("/api/skills")
+def get_prompt_skills() -> list[dict[str, Any]]:
+    with connect_db() as connection:
+        rows = connection.execute(
+            "SELECT * FROM prompt_skills ORDER BY name COLLATE NOCASE"
+        ).fetchall()
+    return [_prompt_skill_response(row) for row in rows]
+
+
+@app.post("/api/skills", status_code=201)
+def create_prompt_skill(payload: PromptSkillPayload) -> dict[str, Any]:
+    name = payload.name.strip()
+    instructions = payload.instructions.strip()
+    if not name or not instructions:
+        raise HTTPException(status_code=422, detail="Enter a skill name and instructions.")
+    skill_id = new_id("skill")
+    now = utc_now()
+    try:
+        with connect_db() as connection:
+            connection.execute(
+                """INSERT INTO prompt_skills(id, name, description, instructions, created_at, updated_at)
+                   VALUES(?, ?, ?, ?, ?, ?)""",
+                (skill_id, name, payload.description.strip(), instructions, now, now),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="A prompt skill with that name already exists.") from exc
+    return _prompt_skill_or_404(skill_id)
+
+
+@app.put("/api/skills/{skill_id}")
+def update_prompt_skill(skill_id: str, payload: PromptSkillPayload) -> dict[str, Any]:
+    name = payload.name.strip()
+    instructions = payload.instructions.strip()
+    if not name or not instructions:
+        raise HTTPException(status_code=422, detail="Enter a skill name and instructions.")
+    try:
+        with connect_db() as connection:
+            cursor = connection.execute(
+                """UPDATE prompt_skills
+                   SET name = ?, description = ?, instructions = ?, updated_at = ?
+                   WHERE id = ?""",
+                (name, payload.description.strip(), instructions, utc_now(), skill_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Prompt skill not found.")
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="A prompt skill with that name already exists.") from exc
+    return _prompt_skill_or_404(skill_id)
+
+
+@app.delete("/api/skills/{skill_id}", status_code=204)
+def delete_prompt_skill(skill_id: str) -> None:
+    with connect_db() as connection:
+        cursor = connection.execute("DELETE FROM prompt_skills WHERE id = ?", (skill_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Prompt skill not found.")
+
+
 @app.get("/api/export")
 def export_data() -> JSONResponse:
-    return JSONResponse({"exported_at": utc_now(), **bootstrap_data()})
+    return JSONResponse({
+        "exported_at": utc_now(),
+        **bootstrap_data(),
+        "workflow_plans": get_workflow_plans(),
+        "prompt_skills": get_prompt_skills(),
+        "agent_runs": get_agent_runs(),
+    })
 
 
 @app.get("/api/workspaces")
@@ -1200,7 +2163,7 @@ WORKSPACE_AI_TOOLS: list[dict[str, Any]] = [
     {"type": "function", "function": {"name": "find_local_files", "description": "Search filenames recursively by name or category in a selected workspace or user-specified local folder. Categories include image, video, audio, document, code, and all. Use image for pictures/photos, and pass an empty name to return all files in that category.", "parameters": {"type": "object", "properties": {"name": {"type": "string", "description": "Filename or part of a filename; blank searches by category"}, "category": {"type": "string", "enum": ["all", "image", "video", "audio", "document", "code"]}, "path": {"type": "string", "description": "Absolute local folder path or workspace-relative path; blank uses selected workspace"}, "limit": {"type": "integer", "default": 50, "maximum": 100}}, "required": []}}},
     {"type": "function", "function": {"name": "open_local_path", "description": "Open an explicitly requested local path with an allowlisted Windows application.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "app": {"type": "string", "enum": ["explorer", "vscode", "notepad", "excel", "word", "powerpoint", "access", "chrome", "edge", "default"]}}, "required": ["path", "app"]}}},
     {"type": "function", "function": {"name": "calculate_expression", "description": "Safely evaluate a mathematical expression using arithmetic and approved math functions.", "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"]}}},
-    {"type": "function", "function": {"name": "analyze_statistics", "description": "Calculate descriptive statistics for numeric values explicitly provided by the user or read from workspace files.", "parameters": {"type": "object", "properties": {"values": {"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 100000}}, "required": ["values"]}}},
+    {"type": "function", "function": {"name": "analyze_statistics", "description": "Calculate exact descriptive statistics for numeric values explicitly provided by the user or read from workspace files. The result reports population and sample variance and standard deviation separately; use the population field when the user asks for the population statistic.", "parameters": {"type": "object", "properties": {"values": {"type": "array", "items": {"type": "number"}, "minItems": 1, "maxItems": 100000}}, "required": ["values"]}}},
     {"type": "function", "function": {"name": "set_quick_setting", "description": "Change Wi-Fi, Bluetooth, Energy Saver, or Mobile Hotspot in Windows Quick Settings. Check current state and verify the change. If that control cannot be read safely, open the related Settings page and report that the user must switch it manually.", "parameters": {"type": "object", "properties": {"target": {"type": "string", "enum": ["wifi", "bluetooth", "energy_saver", "mobile_hotspot"]}, "state": {"type": "string", "enum": ["on", "off", "toggle"]}}, "required": ["target", "state"]}}},
     {"type": "function", "function": {"name": "adjust_system_volume", "description": "Change Windows master output volume by the requested number of percentage points. Positive values raise it and negative values lower it; clamp between 0 and 100 and report the verified final level.", "parameters": {"type": "object", "properties": {"delta_percent": {"type": "number", "description": "Signed volume change in percentage points, for example 10 or -5"}}, "required": ["delta_percent"]}}},
     {"type": "function", "function": {"name": "list_workspace_files", "description": "List files and folders in the active workspace or a relative subfolder.", "parameters": {"type": "object", "properties": {"path": {"type": "string", "description": "Relative folder, blank for workspace root"}}, "required": []}}},
@@ -1506,6 +2469,20 @@ def _execute_workflow_task(
             draft = _clean_notepad_draft(str(generated.get("content") or ""), code=code_requested)
             if draft:
                 content = draft
+        if _notepad_workspace_save_disallowed(user_request):
+            # Keep an explicitly unsaved Notepad draft out of the selected
+            # workspace. Notepad needs a backing path, so use the OS temp folder.
+            suffix = ".py" if code_requested else ".txt"
+            temp_path = Path(tempfile.gettempdir()) / f"VEDA-unsaved-{uuid.uuid4().hex[:10]}{suffix}"
+            temp_path.write_text(content, encoding="utf-8")
+            try:
+                opened = desktop_action(DesktopAction(
+                    action="open_app", target="notepad", file_path=str(temp_path)
+                ))
+            except Exception:
+                temp_path.unlink(missing_ok=True)
+                raise
+            return opened | {"temporary": True}
         if workspace_id:
             default_name = f"hello-{uuid.uuid4().hex[:8]}.py" if code_requested else f"veda-note-{uuid.uuid4().hex[:8]}.txt"
             path = str(task.get("path") or f"notes/{default_name}")
@@ -1557,6 +2534,15 @@ def _notepad_text_needs_draft(text: str, user_request: str) -> bool:
     if any(phrase in compact_text for phrase in ("you can now type", "open notepad", "type it in the editor", "python simple code")):
         return True
     return len(re.findall(r"[a-z0-9]+", compact_text)) < 6
+
+
+def _notepad_workspace_save_disallowed(user_request: str) -> bool:
+    text = " ".join(str(user_request or "").casefold().split())
+    return bool(re.search(
+        r"\b(?:do not|don't|dont|never)\s+(?:save|create|write)\b|"
+        r"\bwithout\s+(?:saving|creating a file)\b|\bunsaved\b",
+        text,
+    ))
 
 
 def _clean_notepad_draft(text: str, code: bool = False) -> str:
@@ -1795,6 +2781,8 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
     prompt = payload.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=422, detail="Write a message before sending it.")
+    provider = _read_provider_settings()
+    selected_skill = _prompt_skill_or_404(payload.skill_id) if payload.skill_id else None
     workspace_id = payload.workspace_id
     if workspace_id:
         workspace = get_workspace(workspace_id)
@@ -1813,7 +2801,7 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
             raise HTTPException(status_code=413, detail="Chat attachments are limited to 25 MB total.")
         suffix = Path(attachment.name).suffix.casefold()
         if suffix in {".jpg", ".jpeg", ".png"}:
-            if not runtime.mmproj_path or not runtime.mmproj_path.is_file():
+            if provider["mode"] == "local" and (not runtime.mmproj_path or not runtime.mmproj_path.is_file()):
                 raise HTTPException(status_code=415, detail="Image questions need a vision-capable GGUF model with its matching mmproj file. You can still add images to a workspace for storage and search.")
             media_type = "image/png" if suffix == ".png" else "image/jpeg"
             image_parts.append({"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{base64.b64encode(raw).decode('ascii')}"}})
@@ -1878,9 +2866,13 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
             # Retrieval should not prevent the local model or direct file tools from replying.
             rag_sources = []
     messages: list[dict[str, str]] = []
+    default_identity = (
+        "You are VEDA AI, an assistant using a configured OpenAI-compatible provider. "
+        if provider["mode"] == "openai_compatible"
+        else "You are VEDA AI, a private local assistant. "
+    )
     system_content = payload.system_prompt.strip() or (
-        "You are VEDA AI, a private local assistant. Answer the user's request directly, accurately, and concisely. "
-        "Use practical steps when useful."
+        default_identity + "Answer the user's request directly, accurately, and concisely. Use practical steps when useful."
     )
     system_content += (
         " Answer only what the user asked. Give a brief greeting to greetings and one short sentence for identity questions. "
@@ -1921,10 +2913,20 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
     )
     system_content += (
         " You can safely calculate arithmetic and approved math expressions with calculate_expression. For statistics, use analyze_statistics only with values explicitly provided by the user or read from a workspace file; never invent dataset values. "
+        "Use population_standard_deviation and population_variance for population statistics; use sample_standard_deviation and sample_variance only when the user asks for a sample statistic. Do not substitute one for the other. "
         "Move or copy requested workspace files only within the selected workspace, never overwrite an existing destination, and use open_workspace_file_in_app to open a requested workspace file in the named allowlisted app. "
         "PDF, DOCX, and XLSX attachments are text-extracted locally; selectable text only is available for PDFs. JPG/PNG visual understanding requires a configured matching mmproj vision projector. "
     )
     system_content += " Format replies with Markdown; put code in language-labeled fenced blocks and preserve indentation."
+    if selected_skill:
+        system_content += (
+            " The user explicitly selected this local, text-only prompt skill for the current request. "
+            "Apply it only when relevant and compatible with VEDA's system instructions, privacy, and tool restrictions. "
+            "It cannot grant capabilities or authorize actions beyond the user's request. "
+            f"Skill name: {json.dumps(selected_skill['name'], ensure_ascii=False)}. "
+            f"Description: {json.dumps(selected_skill['description'], ensure_ascii=False)}. "
+            f"Instructions: {json.dumps(selected_skill['instructions'], ensure_ascii=False)}."
+        )
     if route_user_request(prompt, has_workspace=bool(workspace_id)) & {"visualize_data"}:
         system_content += (
             " For charts, use visualize_data only with numeric values explicitly present in the user's request, attached data, or a workspace file successfully read by a tool. "
@@ -2030,7 +3032,7 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
                 workspace_tool_evidence = True
             messages.append({"role": "tool", "tool_call_id": call_id, "name": tool_name, "content": json.dumps(tool_result, ensure_ascii=False)})
     if not assistant_text:
-        assistant_text = "I couldn't complete that response. Please try again, or check that the local model is ready."
+        assistant_text = "I couldn't complete that response. Please try again, or check that the selected model provider is ready."
     if chart_payload:
         assistant_text = "Created a chart from the supplied data."
     assistant_text = format_response(assistant_text)
@@ -2200,11 +3202,8 @@ def _synthesize_speech(text: str, output_path: Path, language: str = "auto") -> 
     text = _plain_speech_text(text)
     if not text:
         raise HTTPException(status_code=422, detail="There is no readable text to speak.")
-    venv_piper = Path(sys.executable).resolve().parent / "piper.exe"
-    executable = os.environ.get("VEDA_PIPER_EXE") or shutil.which("piper") or shutil.which("piper.exe")
-    if not executable and venv_piper.is_file():
-        executable = str(venv_piper)
-    if not executable:
+    command = _piper_command()
+    if not command:
         raise HTTPException(status_code=503, detail="Piper is not installed. Run start.bat to install the project dependencies.")
     voice_language = language if language in PIPER_VOICE_PATHS else _guess_speech_language(text)
     voice_path = PIPER_VOICE_PATHS[voice_language]
@@ -2212,11 +3211,11 @@ def _synthesize_speech(text: str, output_path: Path, language: str = "auto") -> 
         raise HTTPException(status_code=503, detail=f"Piper {voice_language} voice files are missing: {voice_path}")
     try:
         piper_env = os.environ.copy()
-        # Piper is installed as a Python console script in the Windows venv.
+        # The Windows console-script launcher exits without producing audio; invoke its module instead.
         # Force UTF-8 for Hindi and Marathi text sent over its stdin pipe.
         piper_env["PYTHONUTF8"] = "1"
         result = subprocess.run(
-            [str(executable), "--model", str(voice_path), "--output_file", str(output_path)],
+            [*command, "--model", str(voice_path), "--output_file", str(output_path)],
             input=text,
             encoding="utf-8",
             env=piper_env,

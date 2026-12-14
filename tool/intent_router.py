@@ -80,7 +80,8 @@ def route_user_request(prompt: str, has_workspace: bool = True) -> set[str]:
     )
     reads = any(re.search(rf"\b{re.escape(verb)}\b", text) for verb in READ_VERBS)
     file_change = mutates and has_file_context
-    file_read = reads and has_file_context and not local_search_requested
+    explicit_read_tool = bool(re.search(r"\bread_workspace_file\b", text))
+    file_read = (reads and has_file_context and not local_search_requested) or explicit_read_tool
     file_open = bool(re.search(r"\b(?:open|launch|view|show)\b", text) and has_filename)
     summary_task = (
         has_workspace
@@ -143,6 +144,10 @@ def should_use_workspace_rag(prompt: str, has_workspace: bool = True) -> bool:
         return False
     # Exact file operations and generated summaries read their target files directly.
     if route_user_request(text, has_workspace=True) & {"create_workspace_summary"}:
+        return False
+    # Named file reads use the direct file tool, whose result is more precise than
+    # broad retrieval and avoids appending unrelated RAG citations.
+    if route_user_request(text, has_workspace=True) & {"read_workspace_file"}:
         return False
     asks_about_workspace = bool(re.search(
         r"\b(?:this|that|the|my|selected|current)\s+(?:workspace|project|folder|directory|repository|repo|codebase|file|document)\b"

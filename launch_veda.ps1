@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $appUrl = 'http://127.0.0.1:8000/'
 $healthUrl = 'http://127.0.0.1:8000/api/health'
-$expectedBuild = 'veda-natural-language-20261213-r35'
+$expectedBuild = 'veda-natural-language-20261214-r37'
 $stdoutPath = Join-Path $Project 'data\veda-server.out.log'
 $stderrPath = Join-Path $Project 'data\veda-server.err.log'
 $pidPath = Join-Path $Project 'data\veda-server.pid'
